@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date, datetime, timezone
 from enum import Enum
 from typing import Literal
 
@@ -25,6 +26,7 @@ class TableMetadata(BaseModel):
     row_count: int | None = None
     partition_column: str | None = None
     partition_type: str | None = None
+    partition_data_type: str | None = None
     cluster_columns: list[str] = Field(default_factory=list)
     require_partition_filter: bool = False
     description: str | None = None
@@ -36,6 +38,15 @@ class TableMetadata(BaseModel):
     @property
     def normalized_partition_column(self) -> str | None:
         return self.partition_column.lower() if self.partition_column else None
+
+    @property
+    def normalized_partition_data_type(self) -> str | None:
+        if not self.partition_data_type:
+            return None
+        val = self.partition_data_type.strip().upper()
+        if val in ("DATE", "DATETIME", "TIMESTAMP"):
+            return val
+        return None
 
     @property
     def normalized_cluster_columns(self) -> set[str]:
@@ -53,11 +64,38 @@ class MetadataCatalog(BaseModel):
     """In-memory catalog of table metadata with smart 1/2/3-part name lookup."""
 
     tables: dict[str, TableMetadata] = Field(default_factory=dict)
+    generated_at: str | None = None
 
     def add(self, table: TableMetadata) -> None:
         self.tables[table.normalized_name] = table
 
+    def age_days(self, now: datetime | None = None) -> int | None:
+        """Return integer age in days since `generated_at`, or None if unset/unparseable."""
+        if not self.generated_at:
+            return None
+        raw = str(self.generated_at).strip()
+        if not raw:
+            return None
+        ref_now = now or datetime.now(timezone.utc)
+        if ref_now.tzinfo is None:
+            ref_now = ref_now.replace(tzinfo=timezone.utc)
+        try:
+            if len(raw) == 10:
+                parsed_date = date.fromisoformat(raw)
+                parsed_dt = datetime(parsed_date.year, parsed_date.month, parsed_date.day, tzinfo=timezone.utc)
+            else:
+                normalized = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
+                parsed_dt = datetime.fromisoformat(normalized)
+                if parsed_dt.tzinfo is None:
+                    parsed_dt = parsed_dt.replace(tzinfo=timezone.utc)
+            delta = ref_now - parsed_dt
+            return max(0, delta.days)
+        except ValueError:
+            return None
+
     def merge(self, other: MetadataCatalog) -> None:
+        if not self.generated_at and other.generated_at:
+            self.generated_at = other.generated_at
         for key, meta in other.tables.items():
             if key not in self.tables:
                 self.tables[key] = meta
@@ -70,6 +108,7 @@ class MetadataCatalog(BaseModel):
                     row_count=existing.row_count if existing.row_count is not None else meta.row_count,
                     partition_column=existing.partition_column or meta.partition_column,
                     partition_type=existing.partition_type or meta.partition_type,
+                    partition_data_type=existing.partition_data_type or meta.partition_data_type,
                     cluster_columns=existing.cluster_columns or meta.cluster_columns,
                     require_partition_filter=(
                         existing.require_partition_filter or meta.require_partition_filter
@@ -162,6 +201,8 @@ class AnalysisSummary(BaseModel):
 
     reports: list[QueryReport] = Field(default_factory=list)
     fail_on: Literal["error", "warning"] = "error"
+    metadata_warning: str | None = None
+    baseline_suppressed_count: int = 0
 
     @property
     def total_queries(self) -> int:

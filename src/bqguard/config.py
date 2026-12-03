@@ -35,6 +35,8 @@ class BQGuardConfig(BaseModel):
 
     dialect: SupportedDialect = "bigquery"
     min_table_size_gb: float = Field(default=1.0, ge=0.0)
+    max_metadata_age_days: int | None = Field(default=30, ge=1)
+    fail_on_stale_metadata: bool = False
     fail_on: Literal["error", "warning"] = "error"
     metadata_path: str | None = None
     rules: dict[str, Severity] = Field(default_factory=lambda: dict(DEFAULT_RULE_SEVERITIES))

@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
+from bqguard.baseline import apply_baseline, load_baseline
 from bqguard.config import BQGuardConfig, SupportedDialect
 from bqguard.engine.fixer import FixResult, SQLAutoFixer
 from bqguard.engine.runner import AnalysisEngine
@@ -34,6 +35,7 @@ class CheckRequest:
     dbt_dir: str | None = None
     dbt_models: set[str] | None = None
     metadata_path: str | None = None
+    baseline_path: str | None = None
     changed_only: bool = False
     base_ref: str | None = None
     fix: Literal["off", "dry-run", "apply"] = "off"
@@ -103,14 +105,38 @@ def collect_targets(
     return targets
 
 
+def check_metadata_freshness(cfg: BQGuardConfig, catalog: MetadataCatalog) -> str | None:
+    """Check whether the loaded metadata snapshot exceeds `max_metadata_age_days`."""
+    if cfg.max_metadata_age_days is None or len(catalog) == 0:
+        return None
+    age = catalog.age_days()
+    if age is None:
+        return None
+    if age > cfg.max_metadata_age_days:
+        msg = (
+            f"Metadata snapshot is {age} days old (generated_at: {catalog.generated_at}, "
+            f"max_metadata_age_days: {cfg.max_metadata_age_days}). "
+            f"Refresh it with `bqguard sync-sql`."
+        )
+        if cfg.fail_on_stale_metadata:
+            raise BQGuardError(msg)
+        return msg
+    return None
+
+
 def run_check(cfg: BQGuardConfig, req: CheckRequest) -> CheckOutcome:
     """Execute the full check pipeline: metadata, target loading, optional fix, and analysis."""
     catalog = build_catalog(cfg, req.metadata_path)
+    metadata_warning = check_metadata_freshness(cfg, catalog)
     targets = collect_targets(cfg, req, catalog)
 
     if not targets:
         return CheckOutcome(
-            summary=AnalysisSummary(reports=[], fail_on=cfg.fail_on),
+            summary=AnalysisSummary(
+                reports=[],
+                fail_on=cfg.fail_on,
+                metadata_warning=metadata_warning,
+            ),
             fix_results=[],
         )
 
@@ -134,6 +160,15 @@ def run_check(cfg: BQGuardConfig, req: CheckRequest) -> CheckOutcome:
     estimator = BigQueryDryRunEstimator(cfg.cost) if req.dry_run_cost else None
     engine = AnalysisEngine(config=cfg, catalog=catalog, estimator=estimator)
     summary = engine.analyze_many(targets)
+    summary.metadata_warning = metadata_warning
+
+    if req.baseline_path:
+        try:
+            baseline = load_baseline(req.baseline_path)
+        except FileNotFoundError as exc:
+            raise BQGuardError(str(exc)) from exc
+        summary = apply_baseline(summary, baseline)
+
     return CheckOutcome(summary=summary, fix_results=fix_results)
 
 
