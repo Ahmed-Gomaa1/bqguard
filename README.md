@@ -1,8 +1,8 @@
 # bqguard
 
+[![PyPI version](https://img.shields.io/pypi/v/bqguard.svg)](https://pypi.org/project/bqguard/)
 [![CI Tests](https://github.com/Ahmed-Gomaa1/bqguard/actions/workflows/ci.yml/badge.svg)](https://github.com/Ahmed-Gomaa1/bqguard/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
-[![Version](https://img.shields.io/badge/version-0.4.0-informational.svg)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 **BigQuery-first, metadata-aware SQL & dbt FinOps guardrail** (with Snowflake and Databricks SQL static AST support) — built for local development, `pre-commit`, GitHub Code Scanning (SARIF), and CI/CD Pull Requests.
@@ -127,17 +127,18 @@ For full module responsibilities and design rationale, see [docs/ARCHITECTURE.md
 **Requirements:** Python `3.10+`
 
 ```bash
-# Clone the repository
-git clone https://github.com/Ahmed-Gomaa1/bqguard.git
-cd bqguard
-
-# Standard editable install
-pip install -e .
+# Install directly from PyPI
+pip install bqguard
 
 # Optional: enable live BigQuery Dry Run cost estimation (--dry-run)
-pip install -e ".[bigquery]"
+pip install "bqguard[bigquery]"
+```
 
-# Optional: install test dependencies
+For local development from source:
+
+```bash
+git clone https://github.com/Ahmed-Gomaa1/bqguard.git
+cd bqguard
 pip install -e ".[dev]"
 ```
 
