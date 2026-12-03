@@ -1,0 +1,23 @@
+# Offline metadata snapshot (zero row data / zero PII)
+tables:
+  - name: prod.analytics.user_events
+    size_gb: 4500.0
+    row_count: 18500000000
+    partition_column: event_timestamp
+    partition_type: DAY
+    cluster_columns:
+      - country_code
+      - event_name
+    require_partition_filter: true
+
+  - name: prod.analytics.legacy_checkouts
+    size_gb: 120.0
+    row_count: 420000000
+    partition_column: checkout_date
+    partition_type: DAY
+    cluster_columns:
+      - user_id
+
+  - name: prod.analytics.dim_countries
+    size_gb: 0.002
+    row_count: 249

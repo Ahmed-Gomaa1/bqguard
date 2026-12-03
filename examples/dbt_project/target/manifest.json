@@ -1,0 +1,40 @@
+{
+  "metadata": {
+    "dbt_schema_version": "https://schemas.getdbt.com/dbt/manifest/v12.json",
+    "adapter_type": "bigquery"
+  },
+  "nodes": {
+    "model.shop_analytics.fct_daily_orders": {
+      "resource_type": "model",
+      "name": "fct_daily_orders",
+      "database": "prod",
+      "schema": "analytics",
+      "alias": "fct_daily_orders",
+      "original_file_path": "models/marts/fct_daily_orders.sql",
+      "compiled_path": "target/compiled/shop_analytics/models/marts/fct_daily_orders.sql",
+      "compiled_code": "SELECT *\nFROM `prod.analytics.user_events` e\nWHERE DATE(e.event_timestamp) = '2026-12-03'",
+      "config": {
+        "materialized": "table",
+        "partition_by": {
+          "field": "order_date",
+          "data_type": "date",
+          "granularity": "day"
+        },
+        "cluster_by": ["country_code"]
+      }
+    }
+  },
+  "sources": {
+    "source.shop_analytics.raw.user_events": {
+      "database": "prod",
+      "schema": "analytics",
+      "name": "user_events",
+      "identifier": "user_events",
+      "meta": {
+        "partition_column": "event_timestamp",
+        "cluster_columns": ["country_code", "event_name"],
+        "require_partition_filter": true
+      }
+    }
+  }
+}

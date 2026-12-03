@@ -1,0 +1,75 @@
+# GitHub Action workflow: run bqguard on changed SQL/dbt files in Pull Requests and post a report comment
+name: bqguard SQL Cost & Performance Check
+
+on:
+  pull_request:
+    paths:
+      - "**/*.sql"
+      - "bqguard.yaml"
+      - "metadata.yaml"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  bqguard-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with full history (for --changed-only)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install bqguard
+        run: pip install .
+
+      - name: Run bqguard on changed SQL files
+        id: bqguard
+        continue-on-error: true
+        run: |
+          bqguard check \
+            --changed-only \
+            --base-ref "origin/${{ github.base_ref }}" \
+            --metadata examples/metadata.yaml \
+            --format markdown \
+            --output bqguard-report.md
+
+      - name: Post or update PR comment
+        if: hashFiles('bqguard-report.md') != ''
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const body = fs.readFileSync('bqguard-report.md', 'utf8');
+            const marker = '<!-- bqguard-pr-report -->';
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+            const existing = comments.find(c => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }
+
+      - name: Enforce guardrail status
+        if: steps.bqguard.outcome == 'failure'
+        run: exit 1

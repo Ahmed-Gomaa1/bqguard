@@ -1,0 +1,21 @@
+"""Machine-readable JSON reporter for CI pipelines and IDE extensions."""
+
+from __future__ import annotations
+
+import json
+
+from bqguard.models import AnalysisSummary
+
+
+def render_json(summary: AnalysisSummary) -> str:
+    """Serialize an AnalysisSummary into formatted JSON."""
+    payload = summary.model_dump(mode="json")
+    payload["summary"] = {
+        "passed": summary.passed,
+        "total_queries": summary.total_queries,
+        "total_errors": summary.total_errors,
+        "total_warnings": summary.total_warnings,
+        "total_gb_processed": summary.total_gb_processed,
+        "total_estimated_cost_usd": summary.total_estimated_cost_usd,
+    }
+    return json.dumps(payload, indent=2) + "\n"

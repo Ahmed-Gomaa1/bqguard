@@ -1,0 +1,18 @@
+min_table_size_gb: 1.0
+fail_on: error
+metadata_path: examples/metadata.yaml
+
+rules:
+  BQ001: error
+  BQ002: error
+  BQ003: error
+  BQ004: error
+  BQ005: warning
+  BQ006: warning
+  BQ007: warning
+  BQ008: error
+
+cost:
+  price_per_tb_usd: 6.25
+  max_cost_usd: 5.0
+  warn_cost_usd: 1.0

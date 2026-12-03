@@ -1,0 +1,15 @@
+# Multi-dialect offline metadata snapshot (Snowflake + Databricks examples)
+tables:
+  - name: prod_dw.analytics.web_events
+    size_gb: 2800.0
+    partition_column: created_at
+    cluster_columns:
+      - event_type
+      - country_code
+
+  - name: main.lakehouse.clickstream
+    size_gb: 1950.0
+    partition_column: event_ts
+    cluster_columns:
+      - tenant_id
+      - page_url

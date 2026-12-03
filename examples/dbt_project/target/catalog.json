@@ -1,0 +1,16 @@
+{
+  "nodes": {},
+  "sources": {
+    "source.shop_analytics.raw.user_events": {
+      "metadata": {
+        "database": "prod",
+        "schema": "analytics",
+        "name": "user_events"
+      },
+      "stats": {
+        "num_bytes": { "value": 4831838208000 },
+        "num_rows": { "value": 18500000000 }
+      }
+    }
+  }
+}

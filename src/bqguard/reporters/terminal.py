@@ -1,0 +1,87 @@
+"""Human-friendly colorized terminal reporter."""
+
+from __future__ import annotations
+
+from colorama import Fore, Style
+
+from bqguard.models import AnalysisSummary, CostEstimate, Severity
+
+
+def _format_bytes_human(estimate: CostEstimate) -> str:
+    if estimate.tb_processed >= 1.0:
+        return f"{estimate.tb_processed:.2f} TB"
+    if estimate.gb_processed >= 1.0:
+        return f"{estimate.gb_processed:,.2f} GB"
+    mb = estimate.bytes_processed / (1024**2)
+    return f"{mb:,.2f} MB"
+
+
+def _severity_badge(severity: Severity, use_color: bool = True) -> str:
+    label = severity.value.upper()
+    if not use_color:
+        return f"[{label}]"
+    if severity == Severity.ERROR:
+        return f"{Fore.RED}{Style.BRIGHT}[ERROR]{Style.RESET_ALL}"
+    if severity == Severity.WARNING:
+        return f"{Fore.YELLOW}{Style.BRIGHT}[WARN ]{Style.RESET_ALL}"
+    return f"{Fore.CYAN}[INFO ]{Style.RESET_ALL}"
+
+
+def render_terminal(summary: AnalysisSummary, use_color: bool = True) -> str:
+    """Render an AnalysisSummary for developer terminal output."""
+    lines: list[str] = []
+    bold = Style.BRIGHT if use_color else ""
+    dim = Style.DIM if use_color else ""
+    reset = Style.RESET_ALL if use_color else ""
+    green = Fore.GREEN if use_color else ""
+    red = Fore.RED if use_color else ""
+    cyan = Fore.CYAN if use_color else ""
+
+    lines.append(f"{bold}bqguard — BigQuery SQL Cost & Performance Guardrail{reset}")
+    lines.append("-" * 68)
+
+    for report in summary.reports:
+        badge = f"{green}PASS{reset}" if (report.error_count == 0 and not report.parse_error) else f"{red}FAIL{reset}"
+        kind = f" ({report.target.source_type})" if report.target.source_type == "dbt" else ""
+        lines.append(f"\n{badge} {bold}{report.target.source_path}{reset}{kind}")
+
+        if report.cost_estimate is not None:
+            if report.cost_estimate.error:
+                lines.append(f"  {Fore.YELLOW if use_color else ''}Dry Run:{reset} {report.cost_estimate.error}")
+            else:
+                scan_str = _format_bytes_human(report.cost_estimate)
+                lines.append(
+                    f"  {cyan}Dry Run Estimate:{reset} {bold}{scan_str}{reset} "
+                    f"(~${report.cost_estimate.estimated_cost_usd:,.4f}/run)"
+                )
+
+        if report.parse_error:
+            lines.append(f"  {_severity_badge(Severity.ERROR, use_color)} PARSE_ERROR: {report.parse_error}")
+            continue
+
+        if not report.findings:
+            lines.append(f"  {green}No cost or performance issues detected.{reset}")
+            continue
+
+        for f in report.findings:
+            loc = f"L{f.line}" if f.line is not None else "L?"
+            lines.append(
+                f"  {_severity_badge(f.severity, use_color)} {bold}{f.rule_id}{reset} "
+                f"{dim}({f.rule_name}, {loc}){reset}"
+            )
+            lines.append(f"    Issue: {f.message}")
+            lines.append(f"    {cyan}Fix:{reset}   {f.suggestion}")
+
+    lines.append("\n" + "=" * 68)
+    status_text = f"{green}{bold}PASSED{reset}" if summary.passed else f"{red}{bold}FAILED{reset}"
+    lines.append(
+        f"Status: {status_text} | Queries: {summary.total_queries} | "
+        f"Errors: {summary.total_errors} | Warnings: {summary.total_warnings}"
+    )
+    if summary.total_gb_processed > 0 or summary.total_estimated_cost_usd > 0:
+        lines.append(
+            f"Total Dry-Run Scan: {summary.total_gb_processed:,.2f} GB "
+            f"(~${summary.total_estimated_cost_usd:,.4f}/run)"
+        )
+
+    return "\n".join(lines)

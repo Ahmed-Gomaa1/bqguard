@@ -1,0 +1,7 @@
+- id: bqguard
+  name: bqguard — SQL Cost & Performance Guardrail
+  description: Catch expensive SQL anti-patterns and non-SARGable filters before commit.
+  entry: bqguard check
+  language: python
+  types: [sql]
+  require_serial: true
