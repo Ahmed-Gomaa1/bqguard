@@ -7,7 +7,7 @@
 
 **BigQuery-first, metadata-aware SQL & dbt FinOps guardrail** (with Snowflake and Databricks SQL static AST support) — built for local development, `pre-commit`, GitHub Code Scanning (SARIF), and CI/CD Pull Requests.
 
-`bqguard` catches expensive analytical SQL anti-patterns and broken partition pruning **before** code merges into production—without requiring production warehouse credentials in CI.
+`bqguard` is a **preventive, pre-execution guardrail**: it catches expensive analytical SQL anti-patterns and broken partition pruning **before** code merges into production or runs against your warehouse. By default, static checks run completely offline with zero production credentials; optional `--dry-run` cost enforcement uses read-only BigQuery dry-run permissions when explicitly enabled.
 
 ---
 
@@ -37,11 +37,11 @@ Traditional SQL linters check formatting and style, but cannot tell a **2 MB loo
 
 `bqguard` bridges that gap at Pull Request time:
 
-- **Metadata-Aware with Zero Prod Credentials in CI:** Reads an offline `metadata.yaml` snapshot (or `dbt catalog.json`) containing only table sizes, `partition_data_type`, and partition/cluster keys—zero customer rows, zero PII, and built-in freshness TTL warnings (`max_metadata_age_days`).
+- **Metadata-Aware with Offline CI by Default:** Reads an offline `metadata.yaml` snapshot (or `dbt catalog.json`) containing only table sizes, `partition_data_type`, and partition/cluster keys—zero customer rows, zero PII, zero prod credentials in default CI, and built-in freshness TTL warnings (`max_metadata_age_days`).
 - **AST-Powered (`sqlglot`) with Exact Line Numbers:** Understands CTEs, table aliases, subqueries, and dialect-specific syntax—ignoring small tables, `COUNT(*)`, `UNNEST`, `LATERAL FLATTEN`, and `LATERAL VIEW EXPLODE`.
 - **Type-Safe & Timezone-Safe Surgical Auto-Fix (`--fix`):** Patches only the exact token byte spans of offending predicates and CTE `ORDER BY` clauses—preserving `--` comments, indentation, backticks, and `;`—verifies AST equivalence before accepting a patch, and skips timezone-shifted expressions (`DATE(ts, 'tz')`, `AT TIME ZONE`).
 - **Incremental Adoption via Baselines (`--baseline`):** Snapshot legacy findings with line-independent fingerprints so existing repositories can block **new** cost regressions on day one.
-- **Enterprise CI Ready:** Outputs Terminal, GitHub PR Markdown comments, JSON, and **SARIF 2.1.0** for GitHub Code Scanning, plus optional free **BigQuery Dry Run** byte/USD enforcement (`--dry-run`).
+- **Enterprise CI Ready:** Outputs Terminal, GitHub PR Markdown comments, JSON, and **SARIF 2.1.0** for GitHub Code Scanning, plus optional free **BigQuery Dry Run** byte/USD enforcement (`--dry-run`, requiring read-only BigQuery job/metadata credentials only when enabled).
 
 ---
 
@@ -60,14 +60,22 @@ WITH sorted_events AS (
     AND e.event_name LIKE '%checkout'
   ORDER BY e.event_timestamp DESC
 )
-SELECT *
+SELECT
+  event_id,
+  user_id,
+  event_timestamp,
+  country_name
 FROM sorted_events
 UNION DISTINCT
-SELECT event_id, user_id, event_timestamp, country_name
+SELECT
+  event_id,
+  user_id,
+  event_timestamp,
+  country_name
 FROM `prod.analytics.legacy_checkouts`
 ```
 
-Without a guardrail, `EXTRACT(YEAR FROM e.event_timestamp)` disables partition pruning and `SELECT *` scans every column—billing **4.5 TB (~$28/run, ~$20,000/month)** on an hourly schedule.
+Without a guardrail, `EXTRACT(YEAR FROM e.event_timestamp)` disables partition pruning and `SELECT *` inside the CTE scans every column—billing **4.5 TB (~$28/run, ~$20,000/month)** on an hourly schedule.
 
 Running `bqguard check examples/sql/bad_hourly_checkouts.sql --metadata examples/metadata.yaml --fix-dry-run` catches every issue in under a second (while ignoring the 2 MB `dim_countries` table) and produces a **surgical diff** that preserves comments and formatting:
 
@@ -83,8 +91,8 @@ Running `bqguard check examples/sql/bad_hourly_checkouts.sql --metadata examples
      AND e.event_name LIKE '%checkout'
 -  ORDER BY e.event_timestamp DESC
  )
- SELECT *
- FROM sorted_events
+ SELECT
+   event_id,
 ```
 
 ---
@@ -362,8 +370,9 @@ bqguard ui --port 8765
 
 ## Known Limitations & Roadmap
 
-- **CTE Column Lineage in `BQ002`:** Global partition-filter checks across outer CTEs match by column name rather than full table-qualified column lineage.
+- **CTE Column Lineage in `BQ002` (Roadmap Priority):** Global partition-filter checks across outer CTEs match by column name rather than full table-qualified column lineage.
 - **Per-Column Byte Sizes:** BigQuery is columnar, so `SELECT *` cost scales with column widths rather than total table size alone; adding optional per-column size metadata is planned.
+- **Pre-Execution Only (`INFORMATION_SCHEMA.JOBS` Roadmap):** `bqguard` is a preventive static/dry-run check before execution and does not inspect live runtime execution plans; integrating historical cost feedback from `INFORMATION_SCHEMA.JOBS` is on the roadmap.
 - **Databricks `sync-sql` Sizes:** Unity Catalog `information_schema.tables` does not expose table byte sizes directly (pair with `DESCRIBE DETAIL <table>`).
 - **Dry-Run Estimation Scope:** Live byte/USD cost estimation (`--dry-run` / `BQ008`) is BigQuery-only; Snowflake/Databricks billing depends on warehouse uptime/DBUs rather than bytes scanned alone.
 

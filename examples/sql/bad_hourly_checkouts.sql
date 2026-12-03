@@ -8,7 +8,11 @@ WITH sorted_events AS (
     AND e.event_name LIKE '%checkout'
   ORDER BY e.event_timestamp DESC
 )
-SELECT *
+SELECT
+  event_id,
+  user_id,
+  event_timestamp,
+  country_name
 FROM sorted_events
 UNION DISTINCT
 SELECT
