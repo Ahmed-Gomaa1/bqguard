@@ -78,15 +78,29 @@ def _build_range_predicate(
     return sqlglot.parse_one(raw, read=dialect)
 
 
+def _has_timezone_modifier(wrapper: exp.Expression) -> bool:
+    """Return True if a date/extract expression specifies a timezone (unsafe to rewrite to UTC)."""
+    if wrapper.args.get("zone") is not None:
+        return True
+    if wrapper.find(exp.AtTimeZone) is not None:
+        return True
+    return False
+
+
 def _try_build_sargable_replacement(
     wrapper: exp.Expression,
     rhs: exp.Expression,
     col: exp.Column,
     dialect: str,
     wrap_parens: bool,
+    partition_data_type: str | None = None,
 ) -> tuple[exp.Expression, str] | None:
     """Return (replacement_ast, description) for safe, semantics-preserving SARGable rewrites."""
+    if _has_timezone_modifier(wrapper):
+        return None
+
     col_sql = col.sql(dialect=dialect)
+    col_type = partition_data_type.upper() if partition_data_type else None
 
     # 1. EXTRACT(YEAR FROM col) = 2026  OR  YEAR(col) = 2026
     is_extract_year = (
@@ -98,8 +112,16 @@ def _try_build_sargable_replacement(
     if (is_extract_year or is_year_fn) and isinstance(rhs, exp.Literal) and rhs.is_number:
         try:
             year = int(rhs.this)
-            start_lit = f"'{year}-01-01'"
-            end_lit = f"'{year + 1}-01-01'"
+            if col_type == "DATE":
+                if dialect == "snowflake":
+                    start_lit = f"'{year}-01-01'::DATE"
+                    end_lit = f"'{year + 1}-01-01'::DATE"
+                else:
+                    start_lit = f"DATE('{year}-01-01')"
+                    end_lit = f"DATE('{year + 1}-01-01')"
+            else:
+                start_lit = f"'{year}-01-01'"
+                end_lit = f"'{year + 1}-01-01'"
             replacement = _build_range_predicate(col_sql, start_lit, end_lit, dialect, wrap_parens)
             desc = (
                 f"BQ003: Rewrote `{wrapper.sql(dialect=dialect)} = {year}` -> "
@@ -115,7 +137,22 @@ def _try_build_sargable_replacement(
         try:
             parsed_d = date.fromisoformat(raw_date)
             next_d = parsed_d + timedelta(days=1)
-            if dialect == "snowflake":
+
+            # If metadata confirms the column is already DATE, rewrite to direct equality
+            if col_type == "DATE":
+                lit = f"'{parsed_d.isoformat()}'::DATE" if dialect == "snowflake" else f"DATE('{parsed_d.isoformat()}')"
+                replacement = sqlglot.parse_one(f"{col_sql} = {lit}", read=dialect)
+                desc = f"BQ003: Rewrote `{wrapper.sql(dialect=dialect)} = '{raw_date}'` -> `{col_sql} = {lit}`"
+                return replacement, desc
+
+            if col_type == "DATETIME":
+                if dialect == "snowflake":
+                    start_lit = f"'{parsed_d.isoformat()} 00:00:00'::TIMESTAMP_NTZ"
+                    end_lit = f"'{next_d.isoformat()} 00:00:00'::TIMESTAMP_NTZ"
+                else:
+                    start_lit = f"DATETIME('{parsed_d.isoformat()} 00:00:00')"
+                    end_lit = f"DATETIME('{next_d.isoformat()} 00:00:00')"
+            elif dialect == "snowflake":
                 start_lit = f"'{parsed_d.isoformat()} 00:00:00'::TIMESTAMP"
                 end_lit = f"'{next_d.isoformat()} 00:00:00'::TIMESTAMP"
             else:
@@ -330,7 +367,10 @@ class SQLAutoFixer:
                             continue
 
                         wrap_parens = not isinstance(eq.parent, (exp.And, exp.Where, exp.Join, exp.Paren))
-                        built = _try_build_sargable_replacement(side, other, col, dialect, wrap_parens)
+                        part_dtype = role.meta.normalized_partition_data_type if role.meta else None
+                        built = _try_build_sargable_replacement(
+                            side, other, col, dialect, wrap_parens, partition_data_type=part_dtype
+                        )
                         if built is None:
                             continue
 

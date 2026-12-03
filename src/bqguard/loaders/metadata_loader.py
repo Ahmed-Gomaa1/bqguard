@@ -23,8 +23,10 @@ def parse_metadata_document(data: Any) -> MetadataCatalog:
     if data is None:
         return catalog
 
-    if isinstance(data, dict) and "tables" in data:
-        tables_node = data["tables"]
+    if isinstance(data, dict):
+        if data.get("generated_at") is not None:
+            catalog.generated_at = str(data["generated_at"])
+        tables_node = data["tables"] if "tables" in data else data
     else:
         tables_node = data
 

@@ -11,9 +11,10 @@ from colorama import Fore, Style
 from colorama import init as colorama_init
 
 from bqguard import __version__
+from bqguard.baseline import save_baseline
 from bqguard.config import BQGuardConfig, load_config
 from bqguard.loaders.metadata_loader import generate_metadata_sync_sql
-from bqguard.reporters import render_json, render_markdown, render_terminal
+from bqguard.reporters import render_json, render_markdown, render_sarif, render_terminal
 from bqguard.rules.specs import RULE_SPECS
 from bqguard.service import BQGuardError, CheckRequest, run_check
 
@@ -92,6 +93,13 @@ def main() -> None:
     help="Path to offline table metadata YAML/JSON snapshot.",
 )
 @click.option(
+    "--baseline",
+    "baseline_path",
+    type=click.Path(exists=True),
+    default=None,
+    help="Path to a bqguard baseline JSON file (suppresses legacy findings, blocks only new ones).",
+)
+@click.option(
     "--dbt-dir",
     type=click.Path(exists=True),
     default=None,
@@ -145,7 +153,7 @@ def main() -> None:
     "-f",
     "--format",
     "output_format",
-    type=click.Choice(["terminal", "markdown", "json"], case_sensitive=False),
+    type=click.Choice(["terminal", "markdown", "json", "sarif"], case_sensitive=False),
     default="terminal",
     show_default=True,
     help="Report output format.",
@@ -164,6 +172,7 @@ def check(
     config_path: str | None,
     dialect: str | None,
     metadata_path: str | None,
+    baseline_path: str | None,
     dbt_dir: str | None,
     dbt_models: tuple[str, ...],
     changed_only: bool,
@@ -206,6 +215,7 @@ def check(
         dbt_dir=dbt_dir,
         dbt_models=set(dbt_models) if dbt_models else None,
         metadata_path=metadata_path,
+        baseline_path=baseline_path,
         changed_only=use_changed_only,
         base_ref=base_ref,
         fix=fix_mode,
@@ -244,6 +254,8 @@ def check(
         rendered = render_markdown(outcome.summary)
     elif fmt == "json":
         rendered = render_json(outcome.summary)
+    elif fmt == "sarif":
+        rendered = render_sarif(outcome.summary)
     else:
         rendered = render_terminal(outcome.summary, use_color=not no_color)
 
@@ -312,6 +324,53 @@ def list_rules() -> None:
         tag = " [auto-fix]" if spec.autofix else ""
         click.echo(f"  {spec.id}  ({spec.name}){tag}")
         click.echo(f"         {spec.description}")
+
+
+@main.command("baseline")
+@click.argument("paths", nargs=-1, type=click.Path(exists=True))
+@click.option("-c", "--config", "config_path", type=click.Path(exists=True), default=None)
+@click.option(
+    "-d",
+    "--dialect",
+    type=click.Choice(["bigquery", "snowflake", "databricks"], case_sensitive=False),
+    default=None,
+)
+@click.option("-m", "--metadata", "metadata_path", type=click.Path(exists=True), default=None)
+@click.option("--dbt-dir", type=click.Path(exists=True), default=None)
+@click.option(
+    "-o",
+    "--output",
+    "output_file",
+    type=click.Path(),
+    default=".bqguard-baseline.json",
+    show_default=True,
+    help="Output path for the generated baseline JSON file.",
+)
+def generate_baseline(
+    paths: tuple[str, ...],
+    config_path: str | None,
+    dialect: str | None,
+    metadata_path: str | None,
+    dbt_dir: str | None,
+    output_file: str,
+) -> None:
+    """Snapshot current violations into a baseline file so CI blocks only newly introduced issues."""
+    if not paths and not dbt_dir:
+        raise click.UsageError("Provide at least one SQL file/directory path or `--dbt-dir`.")
+
+    cfg = load_config(config_path)
+    if dialect:
+        cfg.dialect = dialect.lower()  # type: ignore[assignment]
+
+    req = CheckRequest(paths=list(paths), dbt_dir=dbt_dir, metadata_path=metadata_path)
+    try:
+        outcome = run_check(cfg, req)
+    except BQGuardError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+    baseline = save_baseline(outcome.summary, output_file)
+    total = sum(e.count for e in baseline.entries)
+    click.echo(f"Baseline written to {output_file} ({total} finding(s) across {len(baseline.entries)} fingerprint(s)).")
 
 
 @main.command("ui")

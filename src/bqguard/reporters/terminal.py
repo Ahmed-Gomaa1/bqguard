@@ -39,6 +39,9 @@ def render_terminal(summary: AnalysisSummary, use_color: bool = True) -> str:
 
     lines.append(f"{bold}bqguard — BigQuery SQL Cost & Performance Guardrail{reset}")
     lines.append("-" * 68)
+    if summary.metadata_warning:
+        yellow = Fore.YELLOW if use_color else ""
+        lines.append(f"{yellow}[WARN ] {summary.metadata_warning}{reset}")
 
     for report in summary.reports:
         badge = f"{green}PASS{reset}" if (report.error_count == 0 and not report.parse_error) else f"{red}FAIL{reset}"
@@ -78,6 +81,8 @@ def render_terminal(summary: AnalysisSummary, use_color: bool = True) -> str:
         f"Status: {status_text} | Queries: {summary.total_queries} | "
         f"Errors: {summary.total_errors} | Warnings: {summary.total_warnings}"
     )
+    if summary.baseline_suppressed_count > 0:
+        lines.append(f"Suppressed by baseline: {summary.baseline_suppressed_count}")
     if summary.total_gb_processed > 0 or summary.total_estimated_cost_usd > 0:
         lines.append(
             f"Total Dry-Run Scan: {summary.total_gb_processed:,.2f} GB "

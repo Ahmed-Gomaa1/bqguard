@@ -35,6 +35,10 @@ def render_markdown(summary: AnalysisSummary) -> str:
         f"**Status:** `{status}` | **Queries:** `{summary.total_queries}` | "
         f"**Errors:** `{summary.total_errors}` | **Warnings:** `{summary.total_warnings}`",
     ]
+    if summary.baseline_suppressed_count > 0:
+        lines.append(f"**Suppressed by Baseline:** `{summary.baseline_suppressed_count}`")
+    if summary.metadata_warning:
+        lines.append(f"\n> **Metadata Warning:** {_escape_md(summary.metadata_warning)}")
 
     if summary.total_gb_processed > 0 or summary.total_estimated_cost_usd > 0:
         lines.append(

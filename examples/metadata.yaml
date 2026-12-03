@@ -1,10 +1,12 @@
 # Offline metadata snapshot (zero row data / zero PII)
+generated_at: "2026-12-03"
 tables:
   - name: prod.analytics.user_events
     size_gb: 4500.0
     row_count: 18500000000
     partition_column: event_timestamp
     partition_type: DAY
+    partition_data_type: TIMESTAMP
     cluster_columns:
       - country_code
       - event_name
@@ -15,6 +17,7 @@ tables:
     row_count: 420000000
     partition_column: checkout_date
     partition_type: DAY
+    partition_data_type: DATE
     cluster_columns:
       - user_id
 
