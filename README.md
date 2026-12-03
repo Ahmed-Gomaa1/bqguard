@@ -52,7 +52,9 @@ Consider an hourly BigQuery query against a **4.5 TB** table (`prod.analytics.us
 ```sql
 -- examples/sql/bad_hourly_checkouts.sql
 WITH sorted_events AS (
-  SELECT *
+  SELECT
+    e.*,
+    c.country_name
   FROM `prod.analytics.user_events` e
   JOIN `prod.analytics.dim_countries` c
     ON e.country_code = c.code

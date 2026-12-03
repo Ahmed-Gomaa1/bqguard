@@ -19,7 +19,7 @@ PRESETS: dict[str, dict[str, str]] = {
         "label": "BigQuery — Costly Query ($20k/mo)",
         "dialect": "bigquery",
         "sql": """WITH sorted_events AS (
-  SELECT *
+  SELECT e.*, c.country_name
   FROM `prod.analytics.user_events` e
   JOIN `prod.analytics.dim_countries` c
     ON e.country_code = c.code
