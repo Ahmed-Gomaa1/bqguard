@@ -1,15 +1,17 @@
-"""Safe AST-based SQL auto-fixer for deterministic performance rewrites (BQ003, BQ005)."""
+"""Safe AST-based SQL auto-fixer with surgical source patching and verified fallback."""
 
 from __future__ import annotations
 
 import difflib
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from typing import TYPE_CHECKING, Literal
 
 import sqlglot
 from sqlglot import exp
+from sqlglot.errors import ParseError
 
-from bqguard.config import BQGuardConfig
+from bqguard.engine import patching
 from bqguard.engine.parser import (
     get_cte_names,
     get_select_table_aliases,
@@ -17,7 +19,14 @@ from bqguard.engine.parser import (
 )
 from bqguard.loaders.sql_loader import has_uncompiled_jinja
 from bqguard.models import MetadataCatalog, QueryTarget
-from bqguard.rules.builtin import _is_likely_partition_name, _resolve_column_table
+from bqguard.rules.helpers import (
+    classify_filter_column,
+    iter_predicate_roots,
+    node_line,
+)
+
+if TYPE_CHECKING:
+    from bqguard.config import BQGuardConfig
 
 
 @dataclass
@@ -29,6 +38,7 @@ class FixResult:
     fixed_sql: str
     changes: list[str] = field(default_factory=list)
     skipped_reason: str | None = None
+    strategy: Literal["surgical", "rerender", "none"] = "none"
 
     @property
     def changed(self) -> bool:
@@ -44,6 +54,15 @@ class FixResult:
             tofile=f"b/{self.source_path}",
         )
         return "".join(diff_lines)
+
+
+@dataclass
+class _PlannedFix:
+    kind: Literal["bq003", "bq005"]
+    orig_node: exp.Expression
+    replacement_ast: exp.Expression | None
+    replacement_text: str
+    description: str
 
 
 def _build_range_predicate(
@@ -114,6 +133,24 @@ def _try_build_sargable_replacement(
     return None
 
 
+def _verify_patched_sql(
+    patched_sql: str,
+    expected_exprs: list[exp.Expression],
+    dialect: str,
+) -> bool:
+    """Verify reparsed patched SQL matches AST-transformed statements without semantic drift."""
+    try:
+        reparsed = [e for e in sqlglot.parse(patched_sql, read=dialect) if e is not None]
+    except ParseError:
+        return False
+    if len(reparsed) != len(expected_exprs):
+        return False
+    for got, expected in zip(reparsed, expected_exprs):
+        if got.sql(dialect=dialect, comments=False) != expected.sql(dialect=dialect, comments=False):
+            return False
+    return True
+
+
 class SQLAutoFixer:
     """Applies safe, deterministic AST fixes for BQ003 (SARGable ranges) and BQ005 (CTE ORDER BY)."""
 
@@ -122,7 +159,11 @@ class SQLAutoFixer:
         config: BQGuardConfig | None = None,
         catalog: MetadataCatalog | None = None,
     ) -> None:
-        self.config = config or BQGuardConfig()
+        if config is None:
+            from bqguard.config import BQGuardConfig
+
+            config = BQGuardConfig()
+        self.config = config
         self.catalog = catalog or MetadataCatalog()
 
     def fix_target(self, target: QueryTarget) -> FixResult:
@@ -152,45 +193,115 @@ class SQLAutoFixer:
                 skipped_reason=parsed.parse_error or "No SQL statements found.",
             )
 
+        planned_by_stmt: list[list[_PlannedFix]] = []
         changes: list[str] = []
-        rewritten_stmts: list[str] = []
 
+        # 1. Plan fixes on the uncopied ASTs (preserving exact token position metadata)
         for expr in parsed.expressions:
-            cloned = expr.copy()
-            cte_names = get_cte_names(cloned)
+            stmt_plans: list[_PlannedFix] = []
+            cte_names = get_cte_names(expr)
 
-            # 1. Fix BQ003: Non-SARGable equality predicates on partition/cluster columns
             if self.config.is_rule_enabled("BQ003"):
-                self._fix_bq003(cloned, cte_names, parsed, dialect, changes)
-
-            # 2. Fix BQ005: ORDER BY without LIMIT inside CTEs / subqueries
+                self._plan_bq003(expr, cte_names, parsed, dialect, stmt_plans)
             if self.config.is_rule_enabled("BQ005"):
-                self._fix_bq005(cloned, parsed, dialect, changes)
+                self._plan_bq005(expr, parsed, dialect, stmt_plans)
 
-            rewritten_stmts.append(cloned.sql(dialect=dialect, pretty=True))
+            planned_by_stmt.append(stmt_plans)
+            changes.extend(plan.description for plan in stmt_plans)
 
         if not changes:
             return FixResult(
                 source_path=target.source_path,
                 original_sql=target.sql,
                 fixed_sql=target.sql,
+                strategy="none",
             )
 
-        fixed_sql = ";\n\n".join(rewritten_stmts) + "\n"
+        # 2. Build transformed AST copies (used both for verification and rerender fallback)
+        transformed_exprs: list[exp.Expression] = []
+        for orig_expr, stmt_plans in zip(parsed.expressions, planned_by_stmt):
+            cloned = orig_expr.copy()
+            orig_to_clone = {id(o): c for o, c in zip(orig_expr.walk(), cloned.walk())}
+            for plan in stmt_plans:
+                cloned_node = orig_to_clone.get(id(plan.orig_node))
+                if cloned_node is None:
+                    continue
+                if plan.kind == "bq003" and plan.replacement_ast is not None:
+                    cloned_node.replace(plan.replacement_ast.copy())
+                elif plan.kind == "bq005":
+                    cloned_node.set("order", None)
+            transformed_exprs.append(cloned)
+
+        # 3. Attempt surgical patching on original SQL text, then verify AST equivalence
+        all_plans = [p for stmt_plans in planned_by_stmt for p in stmt_plans]
+        surgical_sql = self._try_surgical_patch(target.sql, dialect, all_plans, transformed_exprs)
+        if surgical_sql is not None:
+            return FixResult(
+                source_path=target.source_path,
+                original_sql=target.sql,
+                fixed_sql=surgical_sql,
+                changes=changes,
+                strategy="surgical",
+            )
+
+        # 4. Verified fallback: full pretty-printed AST rendering
+        rewritten_stmts = [e.sql(dialect=dialect, pretty=True) for e in transformed_exprs]
+        fixed_sql = ";\n\n".join(rewritten_stmts)
+        if target.sql.rstrip().endswith(";"):
+            fixed_sql += ";"
+        fixed_sql += "\n"
         return FixResult(
             source_path=target.source_path,
             original_sql=target.sql,
             fixed_sql=fixed_sql,
             changes=changes,
+            strategy="rerender",
         )
 
-    def _fix_bq003(
+    def _try_surgical_patch(
+        self,
+        sql: str,
+        dialect: str,
+        plans: list[_PlannedFix],
+        expected_exprs: list[exp.Expression],
+    ) -> str | None:
+        try:
+            tokens = patching.tokenize_sql(sql, dialect=dialect)
+        except Exception:
+            return None
+
+        patches: list[tuple[int, int, str]] = []
+        for plan in plans:
+            if plan.kind == "bq003":
+                span = patching.predicate_span(plan.orig_node, tokens)
+                if span is None:
+                    return None
+                patches.append((span[0], span[1], plan.replacement_text))
+            elif plan.kind == "bq005":
+                order_node = plan.orig_node.args.get("order")
+                if order_node is None:
+                    return None
+                span = patching.order_by_span(order_node, tokens, sql=sql)
+                if span is None:
+                    return None
+                patches.append((span[0], span[1], ""))
+
+        try:
+            patched = patching.apply_patches(sql, patches)
+        except ValueError:
+            return None
+
+        if not _verify_patched_sql(patched, expected_exprs, dialect):
+            return None
+        return patched
+
+    def _plan_bq003(
         self,
         root: exp.Expression,
         cte_names: set[str],
         parsed,
         dialect: str,
-        changes: list[str],
+        plans: list[_PlannedFix],
     ) -> None:
         min_gb = self.config.min_table_size_gb
 
@@ -199,61 +310,48 @@ class SQLAutoFixer:
             if not physical_tables:
                 continue
 
-            predicate_roots: list[exp.Expression] = []
-            where = select.args.get("where")
-            if where is not None:
-                predicate_roots.append(where)
-            for join in select.args.get("joins") or []:
-                if join.args.get("on") is not None:
-                    predicate_roots.append(join.args["on"])
-
-            for pred_root in predicate_roots:
-                # Snapshot list before mutating AST nodes
-                eq_nodes = list(pred_root.find_all(exp.EQ))
-                for eq in eq_nodes:
+            for pred_root in iter_predicate_roots(select, include_join_on=True):
+                for eq in pred_root.find_all(exp.EQ):
                     for side, other in ((eq.this, eq.expression), (eq.expression, eq.this)):
                         cols = list(side.find_all(exp.Column))
                         if len(cols) != 1:
                             continue
                         col = cols[0]
-                        if not col.name:
+                        role = classify_filter_column(
+                            col, alias_map, physical_tables, self.catalog, min_gb
+                        )
+                        if role is None:
                             continue
 
-                        # Check metadata/name eligibility (mirrors BQ003 rule logic)
-                        resolved_tbl = _resolve_column_table(col, alias_map, physical_tables)
-                        meta = self.catalog.lookup(resolved_tbl) if resolved_tbl else None
-                        if meta is not None:
-                            if meta.size_gb < min_gb and not meta.require_partition_filter:
-                                continue
-                            is_part_or_cluster = (
-                                meta.normalized_partition_column == col.name.lower()
-                                or col.name.lower() in meta.normalized_cluster_columns
-                            )
-                            if not is_part_or_cluster:
-                                continue
-                        elif not _is_likely_partition_name(col.name):
-                            continue
-
-                        line = parsed.find_line(side.sql(dialect=dialect), fallback_keywords=(col.name,))
+                        line = node_line(side) or parsed.find_line(
+                            side.sql(dialect=dialect), fallback_keywords=(col.name,)
+                        )
                         if parsed.ignores.is_ignored("BQ003", line):
                             continue
 
-                        wrap_parens = isinstance(eq.parent, exp.Or)
+                        wrap_parens = not isinstance(eq.parent, (exp.And, exp.Where, exp.Join, exp.Paren))
                         built = _try_build_sargable_replacement(side, other, col, dialect, wrap_parens)
                         if built is None:
                             continue
 
                         replacement_ast, desc = built
-                        eq.replace(replacement_ast)
-                        changes.append(desc)
+                        plans.append(
+                            _PlannedFix(
+                                kind="bq003",
+                                orig_node=eq,
+                                replacement_ast=replacement_ast,
+                                replacement_text=replacement_ast.sql(dialect=dialect),
+                                description=desc,
+                            )
+                        )
                         break
 
-    def _fix_bq005(
+    def _plan_bq005(
         self,
         root: exp.Expression,
         parsed,
         dialect: str,
-        changes: list[str],
+        plans: list[_PlannedFix],
     ) -> None:
         containers: list[tuple[str, exp.Expression]] = []
         for cte in root.find_all(exp.CTE):
@@ -271,8 +369,17 @@ class SQLAutoFixer:
             limit_clause = inner.args.get("limit")
             if order_clause is not None and limit_clause is None:
                 order_sql = order_clause.sql(dialect=dialect)
-                line = parsed.find_line(order_sql, fallback_keywords=("order by",))
+                line = node_line(order_clause) or parsed.find_line(
+                    order_sql, fallback_keywords=("order by",)
+                )
                 if parsed.ignores.is_ignored("BQ005", line):
                     continue
-                inner.set("order", None)
-                changes.append(f"BQ005: Removed wasted `{order_sql}` inside {label}")
+                plans.append(
+                    _PlannedFix(
+                        kind="bq005",
+                        orig_node=inner,
+                        replacement_ast=None,
+                        replacement_text="",
+                        description=f"BQ005: Removed wasted `{order_sql}` inside {label}",
+                    )
+                )

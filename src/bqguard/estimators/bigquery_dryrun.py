@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
-from bqguard.config import CostConfig
 from bqguard.models import CostEstimate
+
+if TYPE_CHECKING:
+    from bqguard.config import CostConfig
 
 BYTES_PER_GB = 1024**3
 BYTES_PER_TB = 1024**4

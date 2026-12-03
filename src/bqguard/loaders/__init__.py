@@ -6,7 +6,12 @@ from bqguard.loaders.git_loader import (
     filter_targets_by_changed_files,
     get_changed_sql_files,
 )
-from bqguard.loaders.metadata_loader import generate_metadata_sync_sql, load_metadata_file
+from bqguard.loaders.metadata_loader import (
+    generate_metadata_sync_sql,
+    load_metadata_file,
+    load_metadata_text,
+    parse_metadata_document,
+)
 from bqguard.loaders.sql_loader import has_uncompiled_jinja, load_sql_targets
 
 __all__ = [
@@ -17,5 +22,7 @@ __all__ = [
     "has_uncompiled_jinja",
     "load_dbt_project",
     "load_metadata_file",
+    "load_metadata_text",
     "load_sql_targets",
+    "parse_metadata_document",
 ]

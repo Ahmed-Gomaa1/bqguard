@@ -7,6 +7,8 @@ import subprocess
 from pathlib import Path
 
 from click.testing import CliRunner
+import sqlglot
+from sqlglot import exp
 
 from bqguard.cli import main
 from bqguard.config import BQGuardConfig
@@ -58,8 +60,11 @@ def test_autofix_preserves_or_precedence_with_parentheses():
     fixer = SQLAutoFixer(config=BQGuardConfig(), catalog=catalog)
     res = fixer.fix_target(QueryTarget(source_path="or_test.sql", sql=sql))
     assert res.changed is True
-    compact = " ".join(res.fixed_sql.split())
-    assert "( e.event_timestamp >= TIMESTAMP('2026-12-03 00:00:00') AND e.event_timestamp < TIMESTAMP('2026-12-04 00:00:00') ) OR" in compact
+    ast = sqlglot.parse_one(res.fixed_sql, read="bigquery")
+    where = ast.find(exp.Where).this
+    assert isinstance(where, exp.Or)
+    assert isinstance(where.this, exp.Paren)
+    assert isinstance(where.this.this, exp.And)
 
 
 def test_cli_fix_dry_run_and_in_place_fix(tmp_path: Path):

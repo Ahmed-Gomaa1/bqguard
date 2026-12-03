@@ -4,21 +4,26 @@
 
 `bqguard` catches expensive SQL anti-patterns and broken partition pruning **before** code merges into production—combining AST analysis (`sqlglot`), offline metadata snapshots (zero prod credentials in CI), `dbt` compiled model support, safe AST auto-fixing (`--fix`), git diff scanning (`--changed-only`), and optional free BigQuery Dry Run cost estimation (`--dry-run`).
 
-## Key Features (v0.2)
+## Key Features (v0.3)
 
 - **Metadata-Aware (Low False Positives):** Reads an offline `metadata.yaml` (or `dbt catalog.json`) containing only table sizes and partition/cluster keys—so `SELECT *` on a 2 MB lookup table is ignored while `SELECT *` on a 4.5 TB event table blocks the PR.
 - **SARGability & Partition Pruning Aware:** Detects functions, casts, and math wrapping partition/cluster columns (`EXTRACT(YEAR FROM ts) = 2026`, `DATE(ts) = '...'`, `TO_DATE(ts) = '...'`, `YEAR(ts) = 2026`) and suggests—or auto-fixes—SARGable range predicates.
-- **Safe AST Auto-Fix (`--fix` / `--fix-dry-run`):** Automatically rewrites non-SARGable year/date equality filters into range predicates (`BQ003`) and strips wasted `ORDER BY` clauses inside CTEs/subqueries (`BQ005`), with unified diff preview.
+- **Surgical AST Auto-Fix (`--fix` / `--fix-dry-run`):** Patches only the affected predicate or `ORDER BY` byte spans in-place—preserving `--` comments, indentation, backticks, and statement separators—with AST equivalence verification and automatic fallback rendering.
 - **Git Changed-Only Mode (`--changed-only` / `--base-ref`):** Scans only `.sql` files and `dbt` models modified in your working tree or Pull Request branch.
 - **Multi-Dialect (`--dialect`):** Supports `bigquery` (default), `snowflake` (allows `LATERAL FLATTEN`), and `databricks` (allows `LATERAL VIEW EXPLODE`).
 - **dbt-Native:** Reads `target/manifest.json` + compiled SQL + `target/catalog.json` and maps findings back to the original model file path.
 - **Optional BigQuery Dry Run (`--dry-run`):** Estimates exact bytes scanned and USD cost (`BQ008`) for free using Google's Dry Run API.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full architecture diagram and design decisions.
 
 ## Quickstart
 
 ```bash
 # Install locally (editable)
 pip install -e .
+
+# Or run directly without installing
+python run_bqguard.py check examples/sql --metadata examples/metadata.yaml
 
 # Optional: enable BigQuery Dry Run API support
 pip install -e ".[bigquery]"
@@ -59,7 +64,7 @@ Add this to your repository's `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/Ahmed-Gomaa1/bqguard
-    rev: v0.2.0
+    rev: v0.3.0
     hooks:
       - id: bqguard
         args: ["--metadata", "metadata.yaml"]

@@ -4,31 +4,21 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 
 from bqguard.models import MetadataCatalog, TableMetadata
 
 
-def load_metadata_file(path: str | Path) -> MetadataCatalog:
-    """Load table metadata from a YAML or JSON snapshot file.
+def parse_metadata_document(data: Any) -> MetadataCatalog:
+    """Parse a decoded YAML/JSON metadata structure into a MetadataCatalog.
 
     Supported shapes:
       1. {"tables": [{"name": "proj.ds.tbl", "size_gb": 4500, ...}, ...]}
       2. {"tables": {"proj.ds.tbl": {"size_gb": 4500, ...}}}
       3. [{"name": "proj.ds.tbl", "size_gb": 4500, ...}]
     """
-    file_path = Path(path)
-    if not file_path.exists():
-        raise FileNotFoundError(f"Metadata file not found: {file_path}")
-
-    raw_text = file_path.read_text(encoding="utf-8")
-    if file_path.suffix.lower() == ".json":
-        data: Any = json.loads(raw_text)
-    else:
-        data = yaml.safe_load(raw_text)
-
     catalog = MetadataCatalog()
     if data is None:
         return catalog
@@ -49,9 +39,31 @@ def load_metadata_file(path: str | Path) -> MetadataCatalog:
             attrs_dict.setdefault("name", str(table_name))
             catalog.add(TableMetadata.model_validate(attrs_dict))
     else:
-        raise ValueError(f"Unsupported metadata structure in {file_path}")
+        raise ValueError("Unsupported metadata structure: expected a list or mapping.")
 
     return catalog
+
+
+def load_metadata_text(text: str, fmt: Literal["yaml", "json"] = "yaml") -> MetadataCatalog:
+    """Parse table metadata from a YAML or JSON string."""
+    if not text or not text.strip():
+        return MetadataCatalog()
+    data: Any = json.loads(text) if fmt == "json" else yaml.safe_load(text)
+    return parse_metadata_document(data)
+
+
+def load_metadata_file(path: str | Path) -> MetadataCatalog:
+    """Load table metadata from a YAML or JSON snapshot file."""
+    file_path = Path(path)
+    if not file_path.exists():
+        raise FileNotFoundError(f"Metadata file not found: {file_path}")
+
+    raw_text = file_path.read_text(encoding="utf-8")
+    fmt: Literal["yaml", "json"] = "json" if file_path.suffix.lower() == ".json" else "yaml"
+    try:
+        return load_metadata_text(raw_text, fmt=fmt)
+    except ValueError as exc:
+        raise ValueError(f"Unsupported metadata structure in {file_path}") from exc
 
 
 def generate_metadata_sync_sql(project_dataset: str, dialect: str = "bigquery") -> str:

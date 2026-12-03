@@ -4,12 +4,16 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from sqlglot import exp
 
-from bqguard.config import BQGuardConfig
-from bqguard.engine.parser import ParsedQuery
 from bqguard.models import Finding, MetadataCatalog, QueryTarget, Severity
+from bqguard.rules.specs import RuleSpec
+
+if TYPE_CHECKING:
+    from bqguard.config import BQGuardConfig
+    from bqguard.engine.parser import ParsedQuery
 
 
 @dataclass
@@ -53,9 +57,19 @@ class RuleContext:
 class BaseRule(ABC):
     """Abstract base class for all bqguard static analysis rules."""
 
-    rule_id: str
-    rule_name: str
-    description: str
+    spec: RuleSpec
+
+    @property
+    def rule_id(self) -> str:
+        return self.spec.id
+
+    @property
+    def rule_name(self) -> str:
+        return self.spec.name
+
+    @property
+    def description(self) -> str:
+        return self.spec.description
 
     @abstractmethod
     def check(self, ctx: RuleContext) -> list[Finding]:
