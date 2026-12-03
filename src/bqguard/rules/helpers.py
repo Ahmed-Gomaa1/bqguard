@@ -151,12 +151,12 @@ def _lookup_scope_source(scope: Scope, alias: str) -> exp.Table | Scope | None:
     return None
 
 
-def _trace_column_to_physical(
+def _trace_column_to_table_nodes(
     col: exp.Column,
     scope: Scope,
     visiting: set[int],
-) -> set[tuple[str, str]]:
-    """Trace a column in a WHERE clause to its underlying (physical_table_fqn, col_name) pairs."""
+) -> set[tuple[int, str, str]]:
+    """Trace a column in a WHERE clause to its underlying (id(exp.Table), fqn, col_name) tuples."""
     col_name = col.name.lower() if col.name else ""
     if not col_name or id(scope) in visiting:
         return set()
@@ -173,12 +173,12 @@ def _trace_column_to_physical(
         for _alias, (_node, src) in scope.selected_sources.items():
             candidates.append(src)
 
-    results: set[tuple[str, str]] = set()
+    results: set[tuple[int, str, str]] = set()
     for src in candidates:
         if isinstance(src, exp.Table):
             fqn = _table_fqn(src)
             if fqn:
-                results.add((fqn, col_name))
+                results.add((id(src), fqn, col_name))
         elif isinstance(src, Scope):
             # Trace through CTE / derived table projections (handles column aliases & SELECT *)
             matched_projection = False
@@ -187,16 +187,43 @@ def _trace_column_to_physical(
                     if isinstance(proj, exp.Alias) and proj.alias.lower() == col_name:
                         matched_projection = True
                         for inner_col in proj.this.find_all(exp.Column):
-                            results.update(_trace_column_to_physical(inner_col, src, visiting))
+                            results.update(_trace_column_to_table_nodes(inner_col, src, visiting))
                     elif isinstance(proj, exp.Column) and proj.name.lower() == col_name:
                         matched_projection = True
-                        results.update(_trace_column_to_physical(proj, src, visiting))
+                        results.update(_trace_column_to_table_nodes(proj, src, visiting))
             if not matched_projection:
                 # Pass-through (e.g., SELECT * or SELECT e.* in CTE)
                 synth_col = exp.Column(this=exp.Identifier(this=col_name))
-                results.update(_trace_column_to_physical(synth_col, src, visiting))
+                results.update(_trace_column_to_table_nodes(synth_col, src, visiting))
 
     return results
+
+
+def _collect_filtered_table_node_triples(expression: exp.Expression) -> set[tuple[int, str, str]]:
+    try:
+        root_scope = build_scope(expression)
+    except Exception:
+        return set()
+    if root_scope is None:
+        return set()
+
+    filtered: set[tuple[int, str, str]] = set()
+    for scope in root_scope.traverse():
+        where = scope.expression.args.get("where") if isinstance(scope.expression, exp.Select) else None
+        if where is None:
+            continue
+        for col in where.find_all(exp.Column):
+            filtered.update(_trace_column_to_table_nodes(col, scope, set()))
+    return filtered
+
+
+def collect_filtered_table_node_columns(expression: exp.Expression) -> set[tuple[int, str]]:
+    """Return all (id(exp.Table), lowercase_column) pairs filtered in WHERE clauses.
+
+    Tracks individual physical table scan AST nodes so that UNION ALL branches
+    and self-joins on the same table are verified independently.
+    """
+    return {(node_id, col_name) for node_id, _fqn, col_name in _collect_filtered_table_node_triples(expression)}
 
 
 def collect_filtered_table_columns(expression: exp.Expression) -> set[tuple[str, str]]:
@@ -206,18 +233,7 @@ def collect_filtered_table_columns(expression: exp.Expression) -> set[tuple[str,
     as filtered (never `a`), while outer WHERE filters on CTEs properly trace back
     to the underlying physical table(s) including aliased projections.
     """
-    try:
-        root_scope = build_scope(expression)
-    except Exception:
-        return set()
-    if root_scope is None:
-        return set()
-
-    filtered: set[tuple[str, str]] = set()
-    for scope in root_scope.traverse():
-        where = scope.expression.args.get("where") if isinstance(scope.expression, exp.Select) else None
-        if where is None:
-            continue
-        for col in where.find_all(exp.Column):
-            filtered.update(_trace_column_to_physical(col, scope, set()))
-    return filtered
+    return {
+        (fqn, col_name)
+        for _node_id, fqn, col_name in _collect_filtered_table_node_triples(expression)
+    }

@@ -17,7 +17,7 @@ from bqguard.models import Finding, Severity, TableMetadata
 from bqguard.rules.base import BaseRule, RuleContext
 from bqguard.rules.helpers import (
     classify_filter_column,
-    collect_filtered_table_columns,
+    collect_filtered_table_node_columns,
     iter_predicate_roots,
     node_line,
     resolve_column_table,
@@ -91,9 +91,9 @@ def _find_select_keyword_line(lines: list[str], from_line: int | None) -> int | 
     return from_line
 
 
-def _select_table_nodes(select: exp.Select, cte_names: set[str]) -> dict[str, exp.Table]:
-    """Map normalized physical table name -> first AST Table node in this SELECT."""
-    nodes: dict[str, exp.Table] = {}
+def _select_all_table_nodes(select: exp.Select, cte_names: set[str]) -> list[tuple[str, exp.Table]]:
+    """Return all (normalized physical table name, AST Table node) instances in this SELECT."""
+    nodes: list[tuple[str, exp.Table]] = []
     sources: list[exp.Expression] = []
     from_clause = select.args.get("from_")
     if from_clause is not None and from_clause.this is not None:
@@ -104,8 +104,17 @@ def _select_table_nodes(select: exp.Select, cte_names: set[str]) -> dict[str, ex
     for src in sources:
         if isinstance(src, exp.Table):
             fqn = table_full_name(src)
-            if fqn and fqn not in cte_names and fqn not in nodes:
-                nodes[fqn] = src
+            if fqn and fqn not in cte_names:
+                nodes.append((fqn, src))
+    return nodes
+
+
+def _select_table_nodes(select: exp.Select, cte_names: set[str]) -> dict[str, exp.Table]:
+    """Map normalized physical table name -> first AST Table node in this SELECT."""
+    nodes: dict[str, exp.Table] = {}
+    for fqn, src in _select_all_table_nodes(select, cte_names):
+        if fqn not in nodes:
+            nodes[fqn] = src
     return nodes
 
 
@@ -294,18 +303,18 @@ class MissingPartitionFilterRule(BaseRule):
         cte_names = get_cte_names(ctx.expression)
         min_gb = ctx.config.min_table_size_gb
 
-        # True table-qualified WHERE lineage via sqlglot.optimizer.scope
-        filtered_pairs = collect_filtered_table_columns(ctx.expression)
+        # True per-table-instance WHERE lineage via sqlglot.optimizer.scope
+        filtered_node_cols = collect_filtered_table_node_columns(ctx.expression)
 
-        reported_tables: set[str] = set()
+        reported_node_ids: set[int] = set()
         for select in ctx.expression.find_all(exp.Select):
-            _alias_map, physical_tables = get_select_table_aliases(select, cte_names)
-            if not physical_tables:
+            table_instances = _select_all_table_nodes(select, cte_names)
+            if not table_instances:
                 continue
-            table_nodes = _select_table_nodes(select, cte_names)
 
-            for tbl in physical_tables:
-                if tbl in reported_tables:
+            for tbl, tbl_node in table_instances:
+                node_id = id(tbl_node)
+                if node_id in reported_node_ids:
                     continue
                 meta = ctx.catalog.lookup(tbl)
                 if meta is None or not meta.normalized_partition_column:
@@ -314,11 +323,10 @@ class MissingPartitionFilterRule(BaseRule):
                     continue
 
                 part_col = meta.normalized_partition_column
-                if (tbl, part_col) in filtered_pairs or (meta.normalized_name, part_col) in filtered_pairs:
+                if (node_id, part_col) in filtered_node_cols:
                     continue
 
-                reported_tables.add(tbl)
-                tbl_node = table_nodes.get(tbl)
+                reported_node_ids.add(node_id)
                 line = node_line(tbl_node) or ctx.parsed.find_line(
                     meta.name, fallback_keywords=(tbl.split(".")[-1], "from")
                 )

@@ -12,6 +12,7 @@ _BACKWARD_PREDICATE_STOPS = frozenset(
     {
         "AND",
         "OR",
+        "NOT",
         "WHERE",
         "ON",
         "HAVING",
