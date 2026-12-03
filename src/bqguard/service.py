@@ -1,0 +1,185 @@
+"""Application service layer shared by the CLI and the local web playground."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal
+
+from bqguard.config import BQGuardConfig, SupportedDialect
+from bqguard.engine.fixer import FixResult, SQLAutoFixer
+from bqguard.engine.runner import AnalysisEngine
+from bqguard.estimators.bigquery_dryrun import BigQueryDryRunEstimator
+from bqguard.loaders.dbt_loader import load_dbt_project
+from bqguard.loaders.git_loader import (
+    GitError,
+    filter_targets_by_changed_files,
+    get_changed_sql_files,
+)
+from bqguard.loaders.metadata_loader import load_metadata_file, load_metadata_text
+from bqguard.loaders.sql_loader import load_sql_targets
+from bqguard.models import AnalysisSummary, MetadataCatalog, QueryTarget
+from bqguard.reporters.markdown import render_markdown
+
+
+class BQGuardError(Exception):
+    """Domain/user error raised by bqguard service workflows."""
+
+
+@dataclass
+class CheckRequest:
+    """Parameters describing a CLI or programmatic bqguard check run."""
+
+    paths: list[str] = field(default_factory=list)
+    dbt_dir: str | None = None
+    dbt_models: set[str] | None = None
+    metadata_path: str | None = None
+    changed_only: bool = False
+    base_ref: str | None = None
+    fix: Literal["off", "dry-run", "apply"] = "off"
+    dry_run_cost: bool = False
+
+
+@dataclass
+class CheckOutcome:
+    """Result of running optional auto-fixes followed by rule/cost analysis."""
+
+    summary: AnalysisSummary
+    fix_results: list[FixResult] = field(default_factory=list)
+
+
+def _normalize_dialect(dialect: str) -> SupportedDialect:
+    low = str(dialect).lower()
+    if low in ("bigquery", "snowflake", "databricks"):
+        return low  # type: ignore[return-value]
+    return "bigquery"
+
+
+def build_catalog(cfg: BQGuardConfig, metadata_path: str | None = None) -> MetadataCatalog:
+    """Load an offline metadata catalog from CLI path or config default."""
+    catalog = MetadataCatalog()
+    effective_meta_path = metadata_path or cfg.metadata_path
+    if effective_meta_path:
+        meta_file = Path(effective_meta_path)
+        if meta_file.exists():
+            catalog.merge(load_metadata_file(meta_file))
+        elif metadata_path:
+            raise BQGuardError(f"Metadata file not found: {metadata_path}")
+    return catalog
+
+
+def collect_targets(
+    cfg: BQGuardConfig,
+    req: CheckRequest,
+    catalog: MetadataCatalog,
+) -> list[QueryTarget]:
+    """Collect SQL and compiled dbt targets, applying git --changed-only filtering when requested."""
+    use_changed_only = req.changed_only or bool(req.base_ref)
+    changed_files: set[Path] | None = None
+
+    if use_changed_only:
+        git_cwd = Path(req.paths[0]) if req.paths else (Path(req.dbt_dir) if req.dbt_dir else Path("."))
+        if git_cwd.is_file():
+            git_cwd = git_cwd.parent
+        try:
+            changed_files = get_changed_sql_files(cwd=git_cwd, base_ref=req.base_ref)
+        except GitError as exc:
+            raise BQGuardError(f"--changed-only failed: {exc}") from exc
+
+    targets: list[QueryTarget] = []
+    if req.paths:
+        targets.extend(load_sql_targets(req.paths, ignore_paths=cfg.ignore_paths))
+    elif use_changed_only and not req.dbt_dir and changed_files:
+        targets.extend(load_sql_targets(sorted(changed_files), ignore_paths=cfg.ignore_paths))
+
+    if req.dbt_dir:
+        dbt_targets, dbt_catalog = load_dbt_project(req.dbt_dir, models_filter=req.dbt_models)
+        targets.extend(dbt_targets)
+        catalog.merge(dbt_catalog)
+
+    if use_changed_only and changed_files is not None:
+        targets = filter_targets_by_changed_files(targets, changed_files, dbt_dir=req.dbt_dir)
+
+    return targets
+
+
+def run_check(cfg: BQGuardConfig, req: CheckRequest) -> CheckOutcome:
+    """Execute the full check pipeline: metadata, target loading, optional fix, and analysis."""
+    catalog = build_catalog(cfg, req.metadata_path)
+    targets = collect_targets(cfg, req, catalog)
+
+    if not targets:
+        return CheckOutcome(
+            summary=AnalysisSummary(reports=[], fail_on=cfg.fail_on),
+            fix_results=[],
+        )
+
+    fix_results: list[FixResult] = []
+    if req.fix != "off":
+        fixer = SQLAutoFixer(config=cfg, catalog=catalog)
+        updated_targets: list[QueryTarget] = []
+        for target in targets:
+            res = fixer.fix_target(target)
+            fix_results.append(res)
+            if res.changed and req.fix == "apply":
+                Path(target.source_path).write_text(res.fixed_sql, encoding="utf-8")
+                updated_targets.append(target.model_copy(update={"sql": res.fixed_sql}))
+            else:
+                updated_targets.append(target)
+        targets = updated_targets
+
+    if req.dry_run_cost and cfg.dialect != "bigquery":
+        raise BQGuardError("--dry-run is currently supported for `--dialect bigquery` only.")
+
+    estimator = BigQueryDryRunEstimator(cfg.cost) if req.dry_run_cost else None
+    engine = AnalysisEngine(config=cfg, catalog=catalog, estimator=estimator)
+    summary = engine.analyze_many(targets)
+    return CheckOutcome(summary=summary, fix_results=fix_results)
+
+
+def analyze_sql_text(
+    sql: str,
+    dialect: str = "bigquery",
+    metadata_yaml: str = "",
+    min_table_size_gb: float = 1.0,
+) -> dict[str, Any]:
+    """Analyze an in-memory SQL query string and return a structured report dictionary."""
+    norm_dialect = _normalize_dialect(dialect)
+    catalog = load_metadata_text(metadata_yaml, fmt="yaml")
+    cfg = BQGuardConfig(dialect=norm_dialect, min_table_size_gb=min_table_size_gb)
+    engine = AnalysisEngine(config=cfg, catalog=catalog)
+    summary = engine.analyze_many([QueryTarget(source_path="playground.sql", sql=sql.strip())])
+    report = summary.reports[0]
+
+    return {
+        "passed": summary.passed,
+        "dialect": norm_dialect,
+        "error_count": summary.total_errors,
+        "warning_count": summary.total_warnings,
+        "parse_error": report.parse_error,
+        "findings": [f.model_dump(mode="json") for f in report.findings],
+        "markdown": render_markdown(summary),
+    }
+
+
+def fix_sql_text(
+    sql: str,
+    dialect: str = "bigquery",
+    metadata_yaml: str = "",
+    min_table_size_gb: float = 1.0,
+) -> dict[str, Any]:
+    """Run safe AST auto-fix on an in-memory SQL query string."""
+    norm_dialect = _normalize_dialect(dialect)
+    catalog = load_metadata_text(metadata_yaml, fmt="yaml")
+    cfg = BQGuardConfig(dialect=norm_dialect, min_table_size_gb=min_table_size_gb)
+    fixer = SQLAutoFixer(config=cfg, catalog=catalog)
+    res = fixer.fix_target(QueryTarget(source_path="playground.sql", sql=sql.strip()))
+
+    return {
+        "changed": res.changed,
+        "changes": res.changes,
+        "fixed_sql": res.fixed_sql,
+        "diff": res.unified_diff(),
+        "skipped_reason": res.skipped_reason,
+        "strategy": res.strategy,
+    }

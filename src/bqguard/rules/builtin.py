@@ -1,7 +1,8 @@
-"""Built-in high-signal BigQuery FinOps and performance rules (BQ001–BQ007)."""
+"""Built-in high-signal SQL FinOps and performance rules (BQ001–BQ007)."""
 
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
 
 from sqlglot import exp
@@ -14,22 +15,13 @@ from bqguard.engine.parser import (
 )
 from bqguard.models import Finding, Severity, TableMetadata
 from bqguard.rules.base import BaseRule, RuleContext
-
-# Column name suffixes/patterns commonly used as partition keys when no metadata is supplied
-_LIKELY_PARTITION_HINTS = (
-    "_date",
-    "_dt",
-    "_at",
-    "_ts",
-    "_timestamp",
-    "timestamp",
-    "event_date",
-    "created_date",
-    "order_date",
-    "partition_date",
-    "date",
-    "dt",
+from bqguard.rules.helpers import (
+    classify_filter_column,
+    iter_predicate_roots,
+    node_line,
+    resolve_column_table,
 )
+from bqguard.rules.specs import SPECS_BY_ID
 
 # Functions/wrappers that break SARGability and prevent partition/cluster pruning
 _NON_SARGABLE_EXPR_TYPES = (
@@ -67,6 +59,7 @@ _DIALECT_LABELS: dict[str, str] = {
 def _dialect_label(dialect: str) -> str:
     return _DIALECT_LABELS.get(dialect.lower(), dialect)
 
+
 _BINARY_PREDICATE_TYPES = (
     exp.EQ,
     exp.NEQ,
@@ -85,24 +78,34 @@ def _format_size(size_gb: float) -> str:
     return f"{size_gb * 1024:.1f} MB"
 
 
-def _resolve_column_table(
-    col: exp.Column,
-    alias_map: dict[str, str],
-    physical_tables: list[str],
-) -> str | None:
-    """Resolve a column AST node to its underlying physical BigQuery table name."""
-    if col.table:
-        tbl_ref = col.table.lower()
-        if tbl_ref in alias_map:
-            return alias_map[tbl_ref]
-    if len(physical_tables) == 1:
-        return physical_tables[0]
-    return None
+def _find_select_keyword_line(lines: list[str], from_line: int | None) -> int | None:
+    """Scan backwards from a FROM table line to locate its SELECT keyword line."""
+    if from_line is None or not lines:
+        return from_line
+    idx = min(from_line, len(lines))
+    while idx >= 1:
+        if re.search(r"\bselect\b", lines[idx - 1], re.IGNORECASE):
+            return idx
+        idx -= 1
+    return from_line
 
 
-def _is_likely_partition_name(col_name: str) -> bool:
-    low = col_name.lower()
-    return low in _LIKELY_PARTITION_HINTS or any(low.endswith(h) for h in _LIKELY_PARTITION_HINTS)
+def _select_table_nodes(select: exp.Select, cte_names: set[str]) -> dict[str, exp.Table]:
+    """Map normalized physical table name -> first AST Table node in this SELECT."""
+    nodes: dict[str, exp.Table] = {}
+    sources: list[exp.Expression] = []
+    from_clause = select.args.get("from_")
+    if from_clause is not None and from_clause.this is not None:
+        sources.append(from_clause.this)
+    for join in select.args.get("joins") or []:
+        if join.this is not None:
+            sources.append(join.this)
+    for src in sources:
+        if isinstance(src, exp.Table):
+            fqn = table_full_name(src)
+            if fqn and fqn not in cte_names and fqn not in nodes:
+                nodes[fqn] = src
+    return nodes
 
 
 def _suggest_sargable_rewrite(
@@ -179,17 +182,16 @@ def _suggest_sargable_rewrite(
 
 
 class NoSelectStarRule(BaseRule):
-    """BQ001: Flag SELECT * on large BigQuery columnar tables."""
+    """BQ001: Flag SELECT * on large columnar tables."""
 
-    rule_id = "BQ001"
-    rule_name = "no-select-star"
-    description = "Avoid SELECT * on large columnar tables in BigQuery."
+    spec = SPECS_BY_ID["BQ001"]
 
     def check(self, ctx: RuleContext) -> list[Finding]:
         findings: list[Finding] = []
         cte_names = get_cte_names(ctx.expression)
         cte_sources = build_cte_source_map(ctx.expression)
         min_gb = ctx.config.min_table_size_gb
+        dialect = ctx.config.dialect
         reported_tables: set[str] = set()
 
         for select in ctx.expression.find_all(exp.Select):
@@ -204,12 +206,13 @@ class NoSelectStarRule(BaseRule):
             if not star_exprs:
                 continue
 
-            alias_map, physical_tables = get_select_table_aliases(select, cte_names)
+            _alias_map, physical_tables = get_select_table_aliases(select, cte_names)
 
             # Also check if SELECT * reads from a CTE backed by large physical tables
             from_clause = select.args.get("from_")
-            if from_clause is not None and isinstance(from_clause.this, exp.Table):
-                src_name = table_full_name(from_clause.this)
+            from_source = from_clause.this if from_clause is not None else None
+            if isinstance(from_source, exp.Table):
+                src_name = table_full_name(from_source)
                 if src_name in cte_names:
                     for backed in cte_sources.get(src_name, []):
                         if backed not in physical_tables:
@@ -238,20 +241,22 @@ class NoSelectStarRule(BaseRule):
             else:
                 tbl_label = physical_tables[0]
                 size_detail = " (size unknown — supply metadata.yaml for size-aware filtering)"
-                # Downgrade to warning if metadata wasn't supplied so it's less noisy
+                # Downgrade to warning whenever table size is unknown so it doesn't block noisily
                 base_sev = ctx.config.get_rule_severity(self.rule_id)
-                sev_override = Severity.WARNING if base_sev == Severity.ERROR and len(ctx.catalog) > 0 else None
+                sev_override = Severity.WARNING if base_sev == Severity.ERROR else None
 
             if tbl_label.lower() in reported_tables:
                 continue
             reported_tables.add(tbl_label.lower())
 
-            # Pick the star expression for line lookup
-            star_sql = star_exprs[0].sql(dialect="bigquery")
-            line = ctx.parsed.find_line(
-                f"select {star_sql}",
-                fallback_keywords=(star_sql, "select *"),
-            )
+            star_sql = star_exprs[0].sql(dialect=dialect)
+            from_line = node_line(from_source)
+            line = _find_select_keyword_line(ctx.parsed.lines, from_line)
+            if line is None:
+                line = ctx.parsed.find_line(
+                    f"select {star_sql}",
+                    fallback_keywords=(star_sql, "select *"),
+                )
 
             findings.append(
                 ctx.make_finding(
@@ -278,9 +283,7 @@ class NoSelectStarRule(BaseRule):
 class MissingPartitionFilterRule(BaseRule):
     """BQ002: Flag queries reading a large partitioned table without filtering its partition column."""
 
-    rule_id = "BQ002"
-    rule_name = "missing-partition-filter"
-    description = "Require a filter on the partition column of large partitioned tables."
+    spec = SPECS_BY_ID["BQ002"]
 
     def check(self, ctx: RuleContext) -> list[Finding]:
         if len(ctx.catalog) == 0:
@@ -290,35 +293,28 @@ class MissingPartitionFilterRule(BaseRule):
         cte_names = get_cte_names(ctx.expression)
         min_gb = ctx.config.min_table_size_gb
 
-        # Collect all column names referenced in ANY WHERE or JOIN ON clause in the statement
-        # (handles simple predicate pushdown through CTEs without false positives)
+        # Collect all column names referenced in ANY WHERE clause in the statement
+        # (JOIN ON alone does not prune partitions; WHERE handles outer CTE pushdown)
         filtered_columns_global: set[str] = set()
-        for clause in list(ctx.expression.find_all(exp.Where)) + [
-            j.args["on"] for j in ctx.expression.find_all(exp.Join) if j.args.get("on") is not None
-        ]:
-            for col in clause.find_all(exp.Column):
+        for where_clause in ctx.expression.find_all(exp.Where):
+            for col in where_clause.find_all(exp.Column):
                 if col.name:
                     filtered_columns_global.add(col.name.lower())
 
         reported_tables: set[str] = set()
         for select in ctx.expression.find_all(exp.Select):
-            alias_map, physical_tables = get_select_table_aliases(select, cte_names)
+            _alias_map, physical_tables = get_select_table_aliases(select, cte_names)
             if not physical_tables:
                 continue
+            table_nodes = _select_table_nodes(select, cte_names)
 
-            # Columns filtered specifically in this SELECT's WHERE / JOIN ON
+            # Columns filtered specifically in this SELECT's WHERE clause
             local_filtered: set[str] = set()
             where = select.args.get("where")
             if where is not None:
                 for col in where.find_all(exp.Column):
                     if col.name:
                         local_filtered.add(col.name.lower())
-            for join in select.args.get("joins") or []:
-                on_clause = join.args.get("on")
-                if on_clause is not None:
-                    for col in on_clause.find_all(exp.Column):
-                        if col.name:
-                            local_filtered.add(col.name.lower())
 
             for tbl in physical_tables:
                 if tbl in reported_tables:
@@ -335,7 +331,10 @@ class MissingPartitionFilterRule(BaseRule):
                     continue
 
                 reported_tables.add(tbl)
-                line = ctx.parsed.find_line(meta.name, fallback_keywords=(tbl.split(".")[-1], "from"))
+                tbl_node = table_nodes.get(tbl)
+                line = node_line(tbl_node) or ctx.parsed.find_line(
+                    meta.name, fallback_keywords=(tbl.split(".")[-1], "from")
+                )
                 findings.append(
                     ctx.make_finding(
                         self.rule_id,
@@ -360,14 +359,14 @@ class MissingPartitionFilterRule(BaseRule):
 class NonSargablePredicateRule(BaseRule):
     """BQ003: Flag non-SARGable predicates (functions/casts/math on partition or cluster columns)."""
 
-    rule_id = "BQ003"
-    rule_name = "non-sargable-predicate"
-    description = "Avoid wrapping partition or cluster columns in functions, casts, or math inside filters."
+    spec = SPECS_BY_ID["BQ003"]
 
     def check(self, ctx: RuleContext) -> list[Finding]:
         findings: list[Finding] = []
         cte_names = get_cte_names(ctx.expression)
         min_gb = ctx.config.min_table_size_gb
+        dialect = ctx.config.dialect
+        engine_name = _dialect_label(dialect)
         seen_keys: set[tuple[str, str]] = set()
 
         for select in ctx.expression.find_all(exp.Select):
@@ -375,16 +374,7 @@ class NonSargablePredicateRule(BaseRule):
             if not physical_tables:
                 continue
 
-            predicate_roots: list[exp.Expression] = []
-            where = select.args.get("where")
-            if where is not None:
-                predicate_roots.append(where)
-            for join in select.args.get("joins") or []:
-                on_clause = join.args.get("on")
-                if on_clause is not None:
-                    predicate_roots.append(on_clause)
-
-            for root in predicate_roots:
+            for root in iter_predicate_roots(select, include_join_on=True):
                 for comp in root.find_all(*_BINARY_PREDICATE_TYPES):
                     # Check both sides (e.g., `EXTRACT(YEAR FROM ts) = 2026` or `2026 = EXTRACT(...)`)
                     for side, other in ((comp.this, comp.expression), (comp.expression, comp.this)):
@@ -395,35 +385,13 @@ class NonSargablePredicateRule(BaseRule):
                             continue
 
                         for col in wrapped_cols:
-                            col_name = col.name
-                            if not col_name:
+                            role = classify_filter_column(
+                                col, alias_map, physical_tables, ctx.catalog, min_gb
+                            )
+                            if role is None:
                                 continue
-                            resolved_tbl = _resolve_column_table(col, alias_map, physical_tables)
-                            meta = ctx.catalog.lookup(resolved_tbl) if resolved_tbl else None
 
-                            # Metadata-aware false-positive filtering
-                            is_partition = False
-                            is_cluster = False
-                            severity_override: Severity | None = None
-
-                            if meta is not None:
-                                if meta.size_gb < min_gb and not meta.require_partition_filter:
-                                    continue
-                                is_partition = meta.normalized_partition_column == col_name.lower()
-                                is_cluster = col_name.lower() in meta.normalized_cluster_columns
-                                if not (is_partition or is_cluster):
-                                    # Column is neither partitioned nor clustered on a known table -> skip!
-                                    continue
-                                if is_cluster and not is_partition:
-                                    severity_override = Severity.WARNING
-                            else:
-                                # No metadata: only flag date/time wrappers/casts on likely partition columns
-                                if not _is_likely_partition_name(col_name):
-                                    continue
-                                severity_override = Severity.WARNING
-
-                            dialect = ctx.config.dialect
-                            engine_name = _dialect_label(dialect)
+                            col_name = col.name
                             comp_sql = comp.sql(dialect=dialect)
                             dedup_key = (col_name.lower(), comp_sql)
                             if dedup_key in seen_keys:
@@ -433,11 +401,10 @@ class NonSargablePredicateRule(BaseRule):
                             col_sql = col.sql(dialect=dialect)
                             role_label = (
                                 "partition column"
-                                if is_partition
-                                else ("clustered column" if is_cluster else "likely partition column")
+                                if role.is_partition
+                                else ("clustered column" if role.is_cluster else "likely partition column")
                             )
-                            table_label = meta.name if meta else resolved_tbl
-                            line = ctx.parsed.find_line(
+                            line = node_line(side) or ctx.parsed.find_line(
                                 side.sql(dialect=dialect),
                                 fallback_keywords=(col_sql, col_name, "where"),
                             )
@@ -452,9 +419,9 @@ class NonSargablePredicateRule(BaseRule):
                                         f"{engine_name} partition/cluster pruning."
                                     ),
                                     suggestion=_suggest_sargable_rewrite(side, other, col_sql, dialect=dialect),
-                                    severity_override=severity_override,
+                                    severity_override=role.severity_override,
                                     line=line,
-                                    table=table_label,
+                                    table=role.table_label,
                                     column=col_name,
                                     snippet=comp_sql,
                                 )
@@ -466,9 +433,7 @@ class NonSargablePredicateRule(BaseRule):
 class CrossJoinRiskRule(BaseRule):
     """BQ004: Flag CROSS JOIN and implicit comma joins (while allowing idiomatic UNNEST)."""
 
-    rule_id = "BQ004"
-    rule_name = "cross-join-risk"
-    description = "Avoid accidental CROSS JOIN or comma joins between tables (UNNEST is allowed)."
+    spec = SPECS_BY_ID["BQ004"]
 
     def check(self, ctx: RuleContext) -> list[Finding]:
         findings: list[Finding] = []
@@ -497,7 +462,7 @@ class CrossJoinRiskRule(BaseRule):
                 if meta is not None and meta.size_gb < 0.01:
                     continue
 
-            line = ctx.parsed.find_line(
+            line = node_line(join.this) or ctx.parsed.find_line(
                 f"cross join {target_sql}",
                 fallback_keywords=("cross join", target_sql),
             )
@@ -525,12 +490,11 @@ class CrossJoinRiskRule(BaseRule):
 class OrderByWithoutLimitInCTERule(BaseRule):
     """BQ005: Flag ORDER BY without LIMIT inside CTEs or subqueries."""
 
-    rule_id = "BQ005"
-    rule_name = "order-by-without-limit-in-cte"
-    description = "Avoid ORDER BY without LIMIT inside CTEs or subqueries (wasted distributed sort)."
+    spec = SPECS_BY_ID["BQ005"]
 
     def check(self, ctx: RuleContext) -> list[Finding]:
         findings: list[Finding] = []
+        dialect = ctx.config.dialect
 
         containers: list[tuple[str, exp.Expression]] = []
         for cte in ctx.expression.find_all(exp.CTE):
@@ -547,8 +511,10 @@ class OrderByWithoutLimitInCTERule(BaseRule):
             order_clause = inner.args.get("order")
             limit_clause = inner.args.get("limit")
             if order_clause is not None and limit_clause is None:
-                order_sql = order_clause.sql(dialect="bigquery")
-                line = ctx.parsed.find_line(order_sql, fallback_keywords=("order by",))
+                order_sql = order_clause.sql(dialect=dialect)
+                line = node_line(order_clause) or ctx.parsed.find_line(
+                    order_sql, fallback_keywords=("order by",)
+                )
                 findings.append(
                     ctx.make_finding(
                         self.rule_id,
@@ -572,34 +538,47 @@ class OrderByWithoutLimitInCTERule(BaseRule):
 class UnionDistinctRule(BaseRule):
     """BQ006: Flag UNION DISTINCT where UNION ALL may be sufficient."""
 
-    rule_id = "BQ006"
-    rule_name = "union-distinct-cost"
-    description = "Prefer UNION ALL over UNION DISTINCT unless deduplication is required."
+    spec = SPECS_BY_ID["BQ006"]
 
     def check(self, ctx: RuleContext) -> list[Finding]:
         findings: list[Finding] = []
         dialect = ctx.config.dialect
         union_label = "UNION DISTINCT" if dialect == "bigquery" else "UNION"
 
-        for union in ctx.expression.find_all(exp.Union):
-            if union.args.get("distinct", True):
+        # Find all non-comment UNION keyword lines in source order for nth-occurrence mapping
+        union_lines: list[int] = []
+        for idx, raw_line in enumerate(ctx.parsed.lines, start=1):
+            stripped = raw_line.strip()
+            if stripped.startswith("--"):
+                continue
+            if re.search(r"\bunion\b", raw_line, re.IGNORECASE):
+                union_lines.append(idx)
+
+        distinct_unions = [u for u in ctx.expression.find_all(exp.Union) if u.args.get("distinct", True)]
+        for union_idx, _union in enumerate(distinct_unions):
+            if union_idx < len(union_lines):
+                line: int | None = union_lines[union_idx]
+            elif union_lines:
+                line = union_lines[-1]
+            else:
                 line = ctx.parsed.find_line(union_label.lower(), fallback_keywords=("union",))
-                findings.append(
-                    ctx.make_finding(
-                        self.rule_id,
-                        self.rule_name,
-                        message=(
-                            f"`{union_label}` forces a full distributed shuffle and deduplication "
-                            f"across all columns of both branches."
-                        ),
-                        suggestion=(
-                            "Use `UNION ALL` if the input branches are already disjoint or duplicates "
-                            "are acceptable; otherwise document intent with `-- bqguard: ignore=BQ006`."
-                        ),
-                        line=line,
-                        snippet=union_label,
-                    )
+
+            findings.append(
+                ctx.make_finding(
+                    self.rule_id,
+                    self.rule_name,
+                    message=(
+                        f"`{union_label}` forces a full distributed shuffle and deduplication "
+                        f"across all columns of both branches."
+                    ),
+                    suggestion=(
+                        "Use `UNION ALL` if the input branches are already disjoint or duplicates "
+                        "are acceptable; otherwise document intent with `-- bqguard: ignore=BQ006`."
+                    ),
+                    line=line,
+                    snippet=union_label,
                 )
+            )
 
         return findings
 
@@ -607,14 +586,13 @@ class UnionDistinctRule(BaseRule):
 class LeadingWildcardLikeRule(BaseRule):
     """BQ007: Flag leading wildcard LIKE '%...' on clustered or large table columns."""
 
-    rule_id = "BQ007"
-    rule_name = "leading-wildcard-like"
-    description = "Avoid leading wildcard LIKE '%...' patterns on clustered columns."
+    spec = SPECS_BY_ID["BQ007"]
 
     def check(self, ctx: RuleContext) -> list[Finding]:
         findings: list[Finding] = []
         cte_names = get_cte_names(ctx.expression)
         min_gb = ctx.config.min_table_size_gb
+        dialect = ctx.config.dialect
 
         for select in ctx.expression.find_all(exp.Select):
             alias_map, physical_tables = get_select_table_aliases(select, cte_names)
@@ -634,7 +612,7 @@ class LeadingWildcardLikeRule(BaseRule):
                 if not isinstance(col, exp.Column) or not col.name:
                     continue
 
-                resolved_tbl = _resolve_column_table(col, alias_map, physical_tables)
+                resolved_tbl = resolve_column_table(col, alias_map, physical_tables)
                 meta = ctx.catalog.lookup(resolved_tbl) if resolved_tbl else None
                 is_clustered = False
 
@@ -647,8 +625,8 @@ class LeadingWildcardLikeRule(BaseRule):
                     if meta.cluster_columns and not is_clustered and meta.size_gb < 100:
                         continue
 
-                like_sql = like_expr.sql(dialect="bigquery")
-                line = ctx.parsed.find_line(
+                like_sql = like_expr.sql(dialect=dialect)
+                line = node_line(like_expr) or ctx.parsed.find_line(
                     pattern_val,
                     fallback_keywords=(col.name, "like"),
                 )

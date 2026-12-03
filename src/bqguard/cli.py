@@ -1,9 +1,10 @@
-"""Command-line interface for bqguard (v0.2 — BigQuery, Snowflake, Databricks)."""
+"""Command-line interface for bqguard (v0.3 — BigQuery, Snowflake, Databricks)."""
 
 from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import Literal
 
 import click
 from colorama import Fore, Style
@@ -11,20 +12,10 @@ from colorama import init as colorama_init
 
 from bqguard import __version__
 from bqguard.config import BQGuardConfig, load_config
-from bqguard.engine.fixer import SQLAutoFixer
-from bqguard.engine.runner import AnalysisEngine
-from bqguard.estimators.bigquery_dryrun import BigQueryDryRunEstimator
-from bqguard.loaders.dbt_loader import load_dbt_project
-from bqguard.loaders.git_loader import (
-    GitError,
-    filter_targets_by_changed_files,
-    get_changed_sql_files,
-)
-from bqguard.loaders.metadata_loader import generate_metadata_sync_sql, load_metadata_file
-from bqguard.loaders.sql_loader import load_sql_targets
-from bqguard.models import MetadataCatalog, QueryTarget
+from bqguard.loaders.metadata_loader import generate_metadata_sync_sql
 from bqguard.reporters import render_json, render_markdown, render_terminal
-from bqguard.rules.builtin import ALL_RULES
+from bqguard.rules.specs import RULE_SPECS
+from bqguard.service import BQGuardError, CheckRequest, run_check
 
 STARTER_CONFIG_YAML = """# bqguard configuration — SQL & dbt FinOps Guardrail
 dialect: bigquery # bigquery | snowflake | databricks
@@ -207,89 +198,54 @@ def check(
     if max_gb is not None:
         cfg.cost.max_gb_scanned = max_gb
 
-    catalog = MetadataCatalog()
+    fix_mode: Literal["off", "dry-run", "apply"] = (
+        "dry-run" if fix_dry_run else ("apply" if fix else "off")
+    )
+    req = CheckRequest(
+        paths=list(paths),
+        dbt_dir=dbt_dir,
+        dbt_models=set(dbt_models) if dbt_models else None,
+        metadata_path=metadata_path,
+        changed_only=use_changed_only,
+        base_ref=base_ref,
+        fix=fix_mode,
+        dry_run_cost=dry_run,
+    )
 
-    # Load offline metadata snapshot (CLI flag takes precedence over config file)
-    effective_meta_path = metadata_path or cfg.metadata_path
-    if effective_meta_path and Path(effective_meta_path).exists():
-        catalog.merge(load_metadata_file(effective_meta_path))
-    elif metadata_path:
-        raise click.ClickException(f"Metadata file not found: {metadata_path}")
+    try:
+        outcome = run_check(cfg, req)
+    except BQGuardError as exc:
+        raise click.ClickException(str(exc)) from exc
 
-    # Resolve git-changed SQL files when requested
-    changed_files: set[Path] | None = None
-    if use_changed_only:
-        git_cwd = Path(paths[0]) if paths else (Path(dbt_dir) if dbt_dir else Path("."))
-        if git_cwd.is_file():
-            git_cwd = git_cwd.parent
-        try:
-            changed_files = get_changed_sql_files(cwd=git_cwd, base_ref=base_ref)
-        except GitError as exc:
-            raise click.ClickException(f"--changed-only failed: {exc}") from exc
-
-    targets: list[QueryTarget] = []
-    if paths:
-        targets.extend(load_sql_targets(list(paths), ignore_paths=cfg.ignore_paths))
-    elif use_changed_only and not dbt_dir and changed_files:
-        targets.extend(load_sql_targets(sorted(changed_files), ignore_paths=cfg.ignore_paths))
-
-    if dbt_dir:
-        model_filter = set(dbt_models) if dbt_models else None
-        dbt_targets, dbt_catalog = load_dbt_project(dbt_dir, models_filter=model_filter)
-        targets.extend(dbt_targets)
-        catalog.merge(dbt_catalog)
-
-    if use_changed_only and changed_files is not None:
-        targets = filter_targets_by_changed_files(targets, changed_files, dbt_dir=dbt_dir)
-
-    if not targets:
+    if outcome.summary.total_queries == 0:
         click.echo("No matching SQL queries found to analyze.")
         sys.exit(0)
 
-    # Optional safe AST auto-fix phase (--fix or --fix-dry-run)
-    if fix or fix_dry_run:
-        fixer = SQLAutoFixer(config=cfg, catalog=catalog)
-        updated_targets: list[QueryTarget] = []
-        any_fix = False
+    if fix_mode != "off":
         cyan = "" if no_color else Fore.CYAN
         green = "" if no_color else Fore.GREEN
         reset = "" if no_color else Style.RESET_ALL
-
-        for target in targets:
-            res = fixer.fix_target(target)
-            if res.changed:
-                any_fix = True
-                mode_label = "DRY-RUN FIX" if fix_dry_run else "FIXED"
-                click.echo(f"{cyan}[{mode_label}]{reset} {target.source_path}")
-                for change in res.changes:
-                    click.echo(f"  {green}+{reset} {change}")
-                if fix_dry_run:
-                    click.echo(res.unified_diff())
-                    updated_targets.append(target)
-                else:
-                    Path(target.source_path).write_text(res.fixed_sql, encoding="utf-8")
-                    updated_targets.append(target.model_copy(update={"sql": res.fixed_sql}))
-            else:
-                updated_targets.append(target)
-
+        any_fix = False
+        for res in outcome.fix_results:
+            if not res.changed:
+                continue
+            any_fix = True
+            mode_label = "DRY-RUN FIX" if fix_mode == "dry-run" else "FIXED"
+            click.echo(f"{cyan}[{mode_label}]{reset} {res.source_path}")
+            for change in res.changes:
+                click.echo(f"  {green}+{reset} {change}")
+            if fix_mode == "dry-run":
+                click.echo(res.unified_diff())
         if not any_fix:
             click.echo("No auto-fixable issues (BQ003/BQ005) found.")
-        targets = updated_targets
-
-    if dry_run and cfg.dialect != "bigquery":
-        raise click.ClickException("--dry-run is currently supported for `--dialect bigquery` only.")
-
-    estimator = BigQueryDryRunEstimator(cfg.cost) if dry_run else None
-    engine = AnalysisEngine(config=cfg, catalog=catalog, estimator=estimator)
-    summary = engine.analyze_many(targets)
 
     fmt = output_format.lower()
     if fmt == "markdown":
-        rendered = render_markdown(summary)
+        rendered = render_markdown(outcome.summary)
     elif fmt == "json":
-        rendered = render_json(summary)
+        rendered = render_json(outcome.summary)
     else:
-        rendered = render_terminal(summary, use_color=not no_color)
+        rendered = render_terminal(outcome.summary, use_color=not no_color)
 
     if output_file:
         out_path = Path(output_file)
@@ -299,7 +255,7 @@ def check(
     else:
         click.echo(rendered)
 
-    sys.exit(0 if summary.passed else 1)
+    sys.exit(0 if outcome.summary.passed else 1)
 
 
 @main.command()
@@ -352,11 +308,10 @@ def sync_sql(dataset: str, dialect: str) -> None:
 def list_rules() -> None:
     """List all built-in cost and performance rules."""
     click.echo("Built-in bqguard rules:\n")
-    for rule in ALL_RULES:
-        click.echo(f"  {rule.rule_id}  ({rule.rule_name})")
-        click.echo(f"         {rule.description}")
-    click.echo("  BQ008  (cost-threshold-exceeded)")
-    click.echo("         Flag queries whose BigQuery Dry Run cost/bytes exceed configured limits.")
+    for spec in RULE_SPECS:
+        tag = " [auto-fix]" if spec.autofix else ""
+        click.echo(f"  {spec.id}  ({spec.name}){tag}")
+        click.echo(f"         {spec.description}")
 
 
 @main.command("ui")

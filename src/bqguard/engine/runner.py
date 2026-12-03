@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from bqguard.config import BQGuardConfig
+from typing import TYPE_CHECKING
+
 from bqguard.engine.parser import parse_sql
 from bqguard.estimators.bigquery_dryrun import CostEstimator
 from bqguard.loaders.sql_loader import has_uncompiled_jinja
@@ -17,6 +18,10 @@ from bqguard.models import (
 )
 from bqguard.rules.base import BaseRule, RuleContext
 from bqguard.rules.builtin import ALL_RULES
+from bqguard.rules.specs import SPECS_BY_ID
+
+if TYPE_CHECKING:
+    from bqguard.config import BQGuardConfig
 
 
 class AnalysisEngine:
@@ -29,7 +34,11 @@ class AnalysisEngine:
         rules: list[BaseRule] | None = None,
         estimator: CostEstimator | None = None,
     ) -> None:
-        self.config = config or BQGuardConfig()
+        if config is None:
+            from bqguard.config import BQGuardConfig
+
+            config = BQGuardConfig()
+        self.config = config
         self.catalog = catalog or MetadataCatalog()
         self.rules = rules if rules is not None else list(ALL_RULES)
         self.estimator = estimator
@@ -96,13 +105,14 @@ class AnalysisEngine:
         if estimate.error or not self.config.is_rule_enabled("BQ008"):
             return None
 
+        bq008 = SPECS_BY_ID["BQ008"]
         cost_cfg = self.config.cost
-        base_sev = self.config.get_rule_severity("BQ008", Severity.ERROR)
+        base_sev = self.config.get_rule_severity(bq008.id, bq008.default_severity)
 
         if cost_cfg.max_cost_usd is not None and estimate.estimated_cost_usd > cost_cfg.max_cost_usd:
             return Finding(
-                rule_id="BQ008",
-                rule_name="cost-threshold-exceeded",
+                rule_id=bq008.id,
+                rule_name=bq008.name,
                 severity=base_sev,
                 message=(
                     f"BigQuery Dry Run estimates `{estimate.gb_processed:,.2f} GB` scanned "
@@ -119,8 +129,8 @@ class AnalysisEngine:
 
         if cost_cfg.max_gb_scanned is not None and estimate.gb_processed > cost_cfg.max_gb_scanned:
             return Finding(
-                rule_id="BQ008",
-                rule_name="cost-threshold-exceeded",
+                rule_id=bq008.id,
+                rule_name=bq008.name,
                 severity=base_sev,
                 message=(
                     f"BigQuery Dry Run estimates `{estimate.gb_processed:,.2f} GB` scanned, "
@@ -133,8 +143,8 @@ class AnalysisEngine:
 
         if cost_cfg.warn_cost_usd is not None and estimate.estimated_cost_usd > cost_cfg.warn_cost_usd:
             return Finding(
-                rule_id="BQ008",
-                rule_name="cost-threshold-exceeded",
+                rule_id=bq008.id,
+                rule_name=bq008.name,
                 severity=Severity.WARNING,
                 message=(
                     f"BigQuery Dry Run estimates `{estimate.gb_processed:,.2f} GB` scanned "

@@ -9,16 +9,10 @@ import yaml
 from pydantic import BaseModel, Field
 
 from bqguard.models import Severity
+from bqguard.rules.specs import RULE_SPECS
 
 DEFAULT_RULE_SEVERITIES: dict[str, Severity] = {
-    "BQ001": Severity.ERROR,    # SELECT * on large columnar tables
-    "BQ002": Severity.ERROR,    # Missing partition filter on large partitioned tables
-    "BQ003": Severity.ERROR,    # Non-SARGable predicate on partition/cluster column
-    "BQ004": Severity.ERROR,    # Unintended CROSS JOIN / comma join (excludes UNNEST)
-    "BQ005": Severity.WARNING,  # ORDER BY without LIMIT inside CTE/subquery
-    "BQ006": Severity.WARNING,  # UNION instead of UNION ALL
-    "BQ007": Severity.WARNING,  # Leading wildcard LIKE '%...' on clustered/large column
-    "BQ008": Severity.ERROR,    # BigQuery Dry Run cost/bytes threshold exceeded
+    spec.id: spec.default_severity for spec in RULE_SPECS
 }
 
 
@@ -83,4 +77,11 @@ def load_config(config_path: str | Path | None = None) -> BQGuardConfig:
             merged_rules[str(k).upper()] = Severity(str(v).lower())
     raw["rules"] = merged_rules
 
-    return BQGuardConfig.model_validate(raw)
+    cfg = BQGuardConfig.model_validate(raw)
+    if cfg.metadata_path:
+        meta_p = Path(cfg.metadata_path)
+        if not meta_p.is_absolute():
+            rel_to_cfg = resolved.parent / meta_p
+            if rel_to_cfg.exists():
+                cfg.metadata_path = str(rel_to_cfg)
+    return cfg

@@ -1,6 +1,21 @@
-"""Built-in BigQuery SQL cost and performance rules."""
+"""Built-in SQL cost and performance rules and specs."""
 
-from bqguard.rules.base import BaseRule, RuleContext
-from bqguard.rules.builtin import ALL_RULES
+from __future__ import annotations
 
-__all__ = ["ALL_RULES", "BaseRule", "RuleContext"]
+from typing import Any
+
+from bqguard.rules.specs import RULE_SPECS, SPECS_BY_ID, RuleSpec
+
+__all__ = ["ALL_RULES", "BaseRule", "RULE_SPECS", "RuleContext", "RuleSpec", "SPECS_BY_ID"]
+
+
+def __getattr__(name: str) -> Any:
+    if name in ("BaseRule", "RuleContext"):
+        from bqguard.rules import base
+
+        return getattr(base, name)
+    if name == "ALL_RULES":
+        from bqguard.rules import builtin
+
+        return builtin.ALL_RULES
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
