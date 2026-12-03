@@ -60,6 +60,7 @@ class AnalysisEngine:
             return QueryReport(target=target, parse_error=parsed.parse_error)
 
         findings: list[Finding] = []
+        ignored_rules: list[str] = []
         for expr in parsed.expressions:
             ctx = RuleContext(
                 target=target,
@@ -73,6 +74,7 @@ class AnalysisEngine:
                     continue
                 for finding in rule.check(ctx):
                     if parsed.ignores.is_ignored(finding.rule_id, finding.line):
+                        ignored_rules.append(finding.rule_id)
                         continue
                     findings.append(finding)
 
@@ -80,8 +82,11 @@ class AnalysisEngine:
         if self.estimator is not None:
             cost_estimate = self.estimator.estimate(target.sql)
             cost_finding = self._evaluate_cost_threshold(target, cost_estimate)
-            if cost_finding is not None and not parsed.ignores.is_ignored("BQ008", 1):
-                findings.append(cost_finding)
+            if cost_finding is not None:
+                if parsed.ignores.is_ignored("BQ008", 1):
+                    ignored_rules.append("BQ008")
+                else:
+                    findings.append(cost_finding)
 
         # Sort findings deterministically by severity (error -> warning -> info), line, rule_id
         sev_rank = {Severity.ERROR: 0, Severity.WARNING: 1, Severity.INFO: 2, Severity.OFF: 3}
@@ -91,6 +96,8 @@ class AnalysisEngine:
             target=target,
             findings=findings,
             cost_estimate=cost_estimate,
+            inline_ignored_count=len(ignored_rules),
+            inline_ignored_rules=sorted(set(ignored_rules)),
         )
 
     def analyze_many(self, targets: list[QueryTarget]) -> AnalysisSummary:

@@ -195,6 +195,7 @@ bqguard ui --port 8765
 | :--- | :---: | :--- |
 | `-c, --config <PATH>` | auto-detect | Path to `bqguard.yaml` (auto-discovers `bqguard.yaml` / `.bqguard.yaml`). |
 | `-d, --dialect <NAME>` | `bigquery` | Target warehouse dialect: `bigquery`, `snowflake`, or `databricks`. |
+| `--preset <NAME>` | `balanced` | Apply built-in strictness preset: `strict`, `balanced`, or `lenient`. |
 | `-m, --metadata <PATH>` | from config | Path to offline table metadata YAML/JSON snapshot. |
 | `--dbt-dir <PATH>` | — | Path to a compiled `dbt` project root (or `target/` directory). |
 | `--dbt-model <NAME>` | all | Restrict dbt analysis to specific model name(s) (repeatable). |
@@ -294,6 +295,9 @@ SELECT event_id FROM table_b
 | **`BQ006`** | `union-distinct-cost` | `warning` | — | Flags `UNION DISTINCT` (BigQuery) / `UNION` (Snowflake, Databricks) where `UNION ALL` avoids expensive distributed deduplication. |
 | **`BQ007`** | `leading-wildcard-like` | `warning` | — | Flags leading wildcard `LIKE '%...'` patterns on clustered or large (`>= 100 GB`) table columns. |
 | **`BQ008`** | `cost-threshold-exceeded` | `error` | — | Flags queries whose free BigQuery Dry Run estimate exceeds `max_cost_usd`, `max_gb_scanned`, or `warn_cost_usd`. |
+| **`BQ009`** | `limit-does-not-reduce-scan` | `warning` | — | Warns when `LIMIT` is used on a large table without a `WHERE` filter (`LIMIT` does not reduce bytes billed in BigQuery). |
+| **`BQ010`** | `dbt-incremental-missing-guard` | `error` | — | Flags `dbt` models configured as `materialized='incremental'` that omit an `is_incremental()` guard. |
+| **`BQ011`** | `repeated-cte-scan` | `warning` | — | Warns when a CTE reading a large table is referenced multiple times (BigQuery may re-evaluate it per reference). |
 
 ---
 
@@ -314,8 +318,24 @@ SELECT event_id FROM table_b
 
 ## CI/CD & Tooling Integration
 
-### 1. GitHub Pull Request Comment
-A ready-to-use workflow is included in [.github/workflows/bqguard-pr.yml](.github/workflows/bqguard-pr.yml) — it runs `bqguard check --changed-only --base-ref origin/${{ github.base_ref }} --format markdown` and creates or updates a single PR comment.
+### 1. Official GitHub Action (`action.yml`)
+Drop `bqguard` into any Pull Request workflow in a few lines:
+
+```yaml
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0
+
+- uses: Ahmed-Gomaa1/bqguard@v0.5.0
+  with:
+    metadata: metadata.yaml
+    preset: balanced
+    changed-only: "true"
+    format: markdown
+    output: bqguard-report.md
+```
+
+A full PR-commenting workflow is also included in [.github/workflows/bqguard-pr.yml](.github/workflows/bqguard-pr.yml).
 
 ### 2. GitHub Code Scanning (SARIF 2.1.0)
 Upload SARIF findings directly to GitHub's **Security / Files changed** annotations:
@@ -373,7 +393,6 @@ bqguard ui --port 8765
 
 ## Known Limitations & Roadmap
 
-- **CTE Column Lineage in `BQ002` (Roadmap Priority):** Global partition-filter checks across outer CTEs match by column name rather than full table-qualified column lineage.
 - **Per-Column Byte Sizes:** BigQuery is columnar, so `SELECT *` cost scales with column widths rather than total table size alone; adding optional per-column size metadata is planned.
 - **Pre-Execution Only (`INFORMATION_SCHEMA.JOBS` Roadmap):** `bqguard` is a preventive static/dry-run check before execution and does not inspect live runtime execution plans; integrating historical cost feedback from `INFORMATION_SCHEMA.JOBS` is on the roadmap.
 - **Databricks `sync-sql` Sizes:** Unity Catalog `information_schema.tables` does not expose table byte sizes directly (pair with `DESCRIBE DETAIL <table>`).

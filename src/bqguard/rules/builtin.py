@@ -17,6 +17,7 @@ from bqguard.models import Finding, Severity, TableMetadata
 from bqguard.rules.base import BaseRule, RuleContext
 from bqguard.rules.helpers import (
     classify_filter_column,
+    collect_filtered_table_node_columns,
     iter_predicate_roots,
     node_line,
     resolve_column_table,
@@ -90,9 +91,9 @@ def _find_select_keyword_line(lines: list[str], from_line: int | None) -> int | 
     return from_line
 
 
-def _select_table_nodes(select: exp.Select, cte_names: set[str]) -> dict[str, exp.Table]:
-    """Map normalized physical table name -> first AST Table node in this SELECT."""
-    nodes: dict[str, exp.Table] = {}
+def _select_all_table_nodes(select: exp.Select, cte_names: set[str]) -> list[tuple[str, exp.Table]]:
+    """Return all (normalized physical table name, AST Table node) instances in this SELECT."""
+    nodes: list[tuple[str, exp.Table]] = []
     sources: list[exp.Expression] = []
     from_clause = select.args.get("from_")
     if from_clause is not None and from_clause.this is not None:
@@ -103,8 +104,17 @@ def _select_table_nodes(select: exp.Select, cte_names: set[str]) -> dict[str, ex
     for src in sources:
         if isinstance(src, exp.Table):
             fqn = table_full_name(src)
-            if fqn and fqn not in cte_names and fqn not in nodes:
-                nodes[fqn] = src
+            if fqn and fqn not in cte_names:
+                nodes.append((fqn, src))
+    return nodes
+
+
+def _select_table_nodes(select: exp.Select, cte_names: set[str]) -> dict[str, exp.Table]:
+    """Map normalized physical table name -> first AST Table node in this SELECT."""
+    nodes: dict[str, exp.Table] = {}
+    for fqn, src in _select_all_table_nodes(select, cte_names):
+        if fqn not in nodes:
+            nodes[fqn] = src
     return nodes
 
 
@@ -293,31 +303,18 @@ class MissingPartitionFilterRule(BaseRule):
         cte_names = get_cte_names(ctx.expression)
         min_gb = ctx.config.min_table_size_gb
 
-        # Collect all column names referenced in ANY WHERE clause in the statement
-        # (JOIN ON alone does not prune partitions; WHERE handles outer CTE pushdown)
-        filtered_columns_global: set[str] = set()
-        for where_clause in ctx.expression.find_all(exp.Where):
-            for col in where_clause.find_all(exp.Column):
-                if col.name:
-                    filtered_columns_global.add(col.name.lower())
+        # True per-table-instance WHERE lineage via sqlglot.optimizer.scope
+        filtered_node_cols = collect_filtered_table_node_columns(ctx.expression)
 
-        reported_tables: set[str] = set()
+        reported_node_ids: set[int] = set()
         for select in ctx.expression.find_all(exp.Select):
-            _alias_map, physical_tables = get_select_table_aliases(select, cte_names)
-            if not physical_tables:
+            table_instances = _select_all_table_nodes(select, cte_names)
+            if not table_instances:
                 continue
-            table_nodes = _select_table_nodes(select, cte_names)
 
-            # Columns filtered specifically in this SELECT's WHERE clause
-            local_filtered: set[str] = set()
-            where = select.args.get("where")
-            if where is not None:
-                for col in where.find_all(exp.Column):
-                    if col.name:
-                        local_filtered.add(col.name.lower())
-
-            for tbl in physical_tables:
-                if tbl in reported_tables:
+            for tbl, tbl_node in table_instances:
+                node_id = id(tbl_node)
+                if node_id in reported_node_ids:
                     continue
                 meta = ctx.catalog.lookup(tbl)
                 if meta is None or not meta.normalized_partition_column:
@@ -326,12 +323,10 @@ class MissingPartitionFilterRule(BaseRule):
                     continue
 
                 part_col = meta.normalized_partition_column
-                # Check local scope first, then global (for outer CTE predicate pushdown)
-                if part_col in local_filtered or part_col in filtered_columns_global:
+                if (node_id, part_col) in filtered_node_cols:
                     continue
 
-                reported_tables.add(tbl)
-                tbl_node = table_nodes.get(tbl)
+                reported_node_ids.add(node_id)
                 line = node_line(tbl_node) or ctx.parsed.find_line(
                     meta.name, fallback_keywords=(tbl.split(".")[-1], "from")
                 )
@@ -341,7 +336,7 @@ class MissingPartitionFilterRule(BaseRule):
                         self.rule_name,
                         message=(
                             f"Table `{meta.name}` ({_format_size(meta.size_gb)}) is partitioned by "
-                            f"`{meta.partition_column}`, but no filter on `{meta.partition_column}` was found."
+                            f"`{meta.partition_column}`, but no WHERE filter on `{meta.partition_column}` was found."
                         ),
                         suggestion=(
                             f"Add a SARGable range predicate on `{meta.partition_column}` "
@@ -653,6 +648,152 @@ class LeadingWildcardLikeRule(BaseRule):
         return findings
 
 
+class LimitWithoutFilterRule(BaseRule):
+    """BQ009: Warn when LIMIT is applied to a large table with no WHERE filter."""
+
+    spec = SPECS_BY_ID["BQ009"]
+
+    def check(self, ctx: RuleContext) -> list[Finding]:
+        if len(ctx.catalog) == 0:
+            return []
+
+        findings: list[Finding] = []
+        cte_names = get_cte_names(ctx.expression)
+        min_gb = ctx.config.min_table_size_gb
+
+        for select in ctx.expression.find_all(exp.Select):
+            limit_clause = select.args.get("limit")
+            if limit_clause is None or select.args.get("where") is not None:
+                continue
+
+            _alias_map, physical_tables = get_select_table_aliases(select, cte_names)
+            if not physical_tables:
+                continue
+
+            large_metas = [
+                m
+                for tbl in physical_tables
+                if (m := ctx.catalog.lookup(tbl)) is not None and m.size_gb >= min_gb
+            ]
+            if not large_metas:
+                continue
+
+            biggest = max(large_metas, key=lambda m: m.size_gb)
+            line = node_line(limit_clause) or ctx.parsed.find_line("limit", fallback_keywords=("limit",))
+            findings.append(
+                ctx.make_finding(
+                    self.rule_id,
+                    self.rule_name,
+                    message=(
+                        f"`LIMIT` on large table `{biggest.name}` ({_format_size(biggest.size_gb)}) "
+                        f"without a `WHERE` filter does NOT reduce bytes billed in BigQuery."
+                    ),
+                    suggestion=(
+                        "Add a partition/cluster `WHERE` filter or use `TABLESAMPLE SYSTEM (...)` / "
+                        "BigQuery table preview instead of relying on `LIMIT` to control scan cost."
+                    ),
+                    line=line,
+                    table=biggest.name,
+                    snippet=limit_clause.sql(dialect=ctx.config.dialect),
+                )
+            )
+
+        return findings
+
+
+class DbtIncrementalMissingGuardRule(BaseRule):
+    """BQ010: Flag dbt incremental models missing an `is_incremental()` guard."""
+
+    spec = SPECS_BY_ID["BQ010"]
+
+    def check(self, ctx: RuleContext) -> list[Finding]:
+        if ctx.target.source_type != "dbt" or ctx.target.dbt_materialized != "incremental":
+            return []
+        if not ctx.target.raw_code:
+            return []
+        if re.search(r"\bis_incremental\s*\(\s*\)", ctx.target.raw_code):
+            return []
+
+        return [
+            ctx.make_finding(
+                self.rule_id,
+                self.rule_name,
+                message=(
+                    f"dbt model `{ctx.target.model_name or ctx.target.source_path}` is configured as "
+                    f"`materialized='incremental'` but has no `is_incremental()` guard in its source SQL."
+                ),
+                suggestion=(
+                    "Wrap a partition watermark filter inside `{% if is_incremental() %} "
+                    "WHERE <partition_col> >= (SELECT MAX(<partition_col>) FROM {{ this }}) {% endif %}`."
+                ),
+                line=1,
+            )
+        ]
+
+
+class RepeatedCteScanRule(BaseRule):
+    """BQ011: Warn when a CTE reading a large table is referenced multiple times."""
+
+    spec = SPECS_BY_ID["BQ011"]
+
+    def check(self, ctx: RuleContext) -> list[Finding]:
+        cte_nodes: dict[str, exp.CTE] = {}
+        for cte in ctx.expression.find_all(exp.CTE):
+            if cte.alias:
+                cte_nodes[cte.alias.lower()] = cte
+        if not cte_nodes:
+            return []
+
+        cte_sources = build_cte_source_map(ctx.expression)
+        min_gb = ctx.config.min_table_size_gb
+
+        # Count references to each CTE name across all Table nodes
+        ref_counts: dict[str, int] = {name: 0 for name in cte_nodes}
+        for tbl in ctx.expression.find_all(exp.Table):
+            fqn = table_full_name(tbl)
+            if fqn in ref_counts:
+                ref_counts[fqn] += 1
+
+        findings: list[Finding] = []
+        for cte_name, count in ref_counts.items():
+            if count < 2:
+                continue
+            backed_tables = cte_sources.get(cte_name, [])
+            if not backed_tables:
+                continue
+
+            known_metas = [m for t in backed_tables if (m := ctx.catalog.lookup(t)) is not None]
+            large_metas = [m for m in known_metas if m.size_gb >= min_gb]
+            if known_metas and not large_metas:
+                continue
+            if not known_metas and count < 3:
+                continue
+
+            biggest = max(large_metas, key=lambda m: m.size_gb) if large_metas else None
+            tbl_desc = f"`{biggest.name}` ({_format_size(biggest.size_gb)})" if biggest else f"`{backed_tables[0]}`"
+            cte_node = cte_nodes[cte_name]
+            line = node_line(cte_node) or ctx.parsed.find_line(cte_name, fallback_keywords=("with",))
+            findings.append(
+                ctx.make_finding(
+                    self.rule_id,
+                    self.rule_name,
+                    message=(
+                        f"CTE `{cte_name}` (reading {tbl_desc}) is referenced {count} times; "
+                        f"BigQuery does not guarantee CTE materialization and may re-evaluate it per reference."
+                    ),
+                    suggestion=(
+                        f"Materialize `{cte_name}` as a `CREATE TEMP TABLE` / dbt intermediate model, "
+                        f"or restructure the query to scan {tbl_desc} once."
+                    ),
+                    line=line,
+                    table=biggest.name if biggest else backed_tables[0],
+                    snippet=f"CTE {cte_name} ({count}x)",
+                )
+            )
+
+        return findings
+
+
 ALL_RULES: list[BaseRule] = [
     NoSelectStarRule(),
     MissingPartitionFilterRule(),
@@ -661,4 +802,7 @@ ALL_RULES: list[BaseRule] = [
     OrderByWithoutLimitInCTERule(),
     UnionDistinctRule(),
     LeadingWildcardLikeRule(),
+    LimitWithoutFilterRule(),
+    DbtIncrementalMissingGuardRule(),
+    RepeatedCteScanRule(),
 ]

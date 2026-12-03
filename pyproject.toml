@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bqguard"
-version = "0.4.0"
+version = "0.5.0"
 description = "BigQuery-first, metadata-aware SQL & dbt FinOps guardrail (with Snowflake and Databricks AST support)."
 readme = "README.md"
 requires-python = ">=3.10"

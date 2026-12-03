@@ -150,6 +150,8 @@ class QueryTarget(BaseModel):
     sql: str
     model_name: str | None = None
     source_type: Literal["sql", "dbt"] = "sql"
+    dbt_materialized: str | None = None
+    raw_code: str | None = None
 
 
 class Finding(BaseModel):
@@ -186,6 +188,8 @@ class QueryReport(BaseModel):
     findings: list[Finding] = Field(default_factory=list)
     cost_estimate: CostEstimate | None = None
     parse_error: str | None = None
+    inline_ignored_count: int = 0
+    inline_ignored_rules: list[str] = Field(default_factory=list)
 
     @property
     def error_count(self) -> int:
@@ -202,7 +206,13 @@ class AnalysisSummary(BaseModel):
     reports: list[QueryReport] = Field(default_factory=list)
     fail_on: Literal["error", "warning"] = "error"
     metadata_warning: str | None = None
+    metadata_age_days: int | None = None
+    metadata_generated_at: str | None = None
     baseline_suppressed_count: int = 0
+
+    @property
+    def total_inline_ignored(self) -> int:
+        return sum(r.inline_ignored_count for r in self.reports)
 
     @property
     def total_queries(self) -> int:

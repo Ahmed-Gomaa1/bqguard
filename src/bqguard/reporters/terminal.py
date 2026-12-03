@@ -83,6 +83,13 @@ def render_terminal(summary: AnalysisSummary, use_color: bool = True) -> str:
     )
     if summary.baseline_suppressed_count > 0:
         lines.append(f"Suppressed by baseline: {summary.baseline_suppressed_count}")
+    if summary.total_inline_ignored > 0:
+        lines.append(f"Suppressed by inline ignore: {summary.total_inline_ignored}")
+    if summary.metadata_age_days is not None:
+        lines.append(
+            f"Metadata snapshot age: {summary.metadata_age_days}d "
+            f"(generated_at: {summary.metadata_generated_at})"
+        )
     if summary.total_gb_processed > 0 or summary.total_estimated_cost_usd > 0:
         lines.append(
             f"Total Dry-Run Scan: {summary.total_gb_processed:,.2f} GB "

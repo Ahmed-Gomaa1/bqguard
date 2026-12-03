@@ -28,12 +28,35 @@ class CostConfig(BaseModel):
 
 
 SupportedDialect = Literal["bigquery", "snowflake", "databricks"]
+PresetName = Literal["strict", "balanced", "lenient"]
+
+
+def apply_preset(cfg: BQGuardConfig, preset: PresetName) -> BQGuardConfig:
+    """Apply a built-in strictness preset (strict | balanced | lenient) to a config."""
+    if preset == "strict":
+        cfg.min_table_size_gb = 0.1
+        cfg.fail_on = "error"
+        cfg.rules = {spec.id: Severity.ERROR for spec in RULE_SPECS}
+    elif preset == "lenient":
+        cfg.min_table_size_gb = 10.0
+        cfg.fail_on = "error"
+        cfg.rules = {
+            spec.id: (Severity.ERROR if spec.id == "BQ008" else Severity.WARNING)
+            for spec in RULE_SPECS
+        }
+    else:  # balanced
+        cfg.min_table_size_gb = 1.0
+        cfg.fail_on = "error"
+        cfg.rules = dict(DEFAULT_RULE_SEVERITIES)
+    cfg.preset = preset
+    return cfg
 
 
 class BQGuardConfig(BaseModel):
     """Top-level configuration for bqguard."""
 
     dialect: SupportedDialect = "bigquery"
+    preset: PresetName | None = None
     min_table_size_gb: float = Field(default=1.0, ge=0.0)
     max_metadata_age_days: int | None = Field(default=30, ge=1)
     fail_on_stale_metadata: bool = False
@@ -73,13 +96,26 @@ def load_config(config_path: str | Path | None = None) -> BQGuardConfig:
     if not isinstance(raw, dict):
         raise ValueError(f"Invalid config format in {resolved}: expected a YAML mapping.")
 
+    raw_rules_override = raw.get("rules") if isinstance(raw.get("rules"), dict) else {}
+    raw_min_size = raw.get("min_table_size_gb")
+    raw_fail_on = raw.get("fail_on")
+
     merged_rules = dict(DEFAULT_RULE_SEVERITIES)
-    if "rules" in raw and isinstance(raw["rules"], dict):
-        for k, v in raw["rules"].items():
-            merged_rules[str(k).upper()] = Severity(str(v).lower())
+    for k, v in raw_rules_override.items():
+        merged_rules[str(k).upper()] = Severity(str(v).lower())
     raw["rules"] = merged_rules
 
     cfg = BQGuardConfig.model_validate(raw)
+    if cfg.preset is not None:
+        apply_preset(cfg, cfg.preset)
+        # Re-apply any explicit YAML overrides on top of preset
+        if raw_min_size is not None:
+            cfg.min_table_size_gb = float(raw_min_size)
+        if raw_fail_on is not None:
+            cfg.fail_on = raw_fail_on
+        for k, v in raw_rules_override.items():
+            cfg.rules[str(k).upper()] = Severity(str(v).lower())
+
     if cfg.metadata_path:
         meta_p = Path(cfg.metadata_path)
         if not meta_p.is_absolute():

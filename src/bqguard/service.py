@@ -161,6 +161,8 @@ def run_check(cfg: BQGuardConfig, req: CheckRequest) -> CheckOutcome:
     engine = AnalysisEngine(config=cfg, catalog=catalog, estimator=estimator)
     summary = engine.analyze_many(targets)
     summary.metadata_warning = metadata_warning
+    summary.metadata_age_days = catalog.age_days()
+    summary.metadata_generated_at = catalog.generated_at
 
     if req.baseline_path:
         try:

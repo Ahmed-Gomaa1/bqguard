@@ -1,0 +1,38 @@
+# Optional nightly template: refresh offline metadata.yaml via a read-only BigQuery query
+# Enable by configuring GCP Workload Identity Federation secrets in your repository.
+name: Sync Offline Metadata Snapshot (Template)
+
+on:
+  workflow_dispatch:
+    inputs:
+      dataset:
+        description: "BigQuery project.dataset to sync (e.g., prod.analytics)"
+        required: true
+        default: "prod.analytics"
+  # Uncomment to run nightly at 02:00 UTC:
+  # schedule:
+  #   - cron: "0 2 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  preview-sync-sql:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install bqguard
+        run: pip install -e .
+
+      - name: Generate read-only INFORMATION_SCHEMA sync query
+        run: |
+          DATASET="${{ github.event.inputs.dataset || 'prod.analytics' }}"
+          bqguard sync-sql --dataset "$DATASET" --dialect bigquery > sync_metadata.sql
+          cat sync_metadata.sql
