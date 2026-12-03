@@ -1,0 +1,107 @@
+name: "bqguard — SQL & dbt FinOps Guardrail"
+description: "Catch expensive BigQuery, Snowflake, and Databricks SQL anti-patterns and broken partition pruning before merge."
+author: "Ahmed Gomaa"
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  paths:
+    description: "Space-separated SQL file or directory paths to analyze."
+    required: false
+    default: ""
+  dbt-dir:
+    description: "Path to a compiled dbt project root (or target/ directory)."
+    required: false
+    default: ""
+  metadata:
+    description: "Path to offline table metadata YAML/JSON snapshot."
+    required: false
+    default: ""
+  baseline:
+    description: "Path to a bqguard baseline JSON file to suppress legacy violations."
+    required: false
+    default: ""
+  dialect:
+    description: "Target SQL dialect: bigquery, snowflake, or databricks."
+    required: false
+    default: "bigquery"
+  preset:
+    description: "Built-in strictness preset: strict, balanced, or lenient."
+    required: false
+    default: "balanced"
+  changed-only:
+    description: "Only inspect SQL files modified in the Pull Request."
+    required: false
+    default: "true"
+  base-ref:
+    description: "Git base ref for PR diffing (defaults to origin/<base_ref> on PRs)."
+    required: false
+    default: ""
+  format:
+    description: "Output format: terminal, markdown, json, or sarif."
+    required: false
+    default: "markdown"
+  output:
+    description: "Optional file path to write the formatted report."
+    required: false
+    default: "bqguard-report.md"
+  version:
+    description: "bqguard version to install from PyPI (default: latest)."
+    required: false
+    default: ""
+
+outputs:
+  report-path:
+    description: "Path to the generated report file."
+    value: ${{ inputs.output }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Install bqguard
+      shell: bash
+      run: |
+        if [ -n "${{ inputs.version }}" ]; then
+          pip install "bqguard==${{ inputs.version }}"
+        else
+          pip install bqguard
+        fi
+
+    - name: Run bqguard check
+      shell: bash
+      run: |
+        ARGS=(check --dialect "${{ inputs.dialect }}" --preset "${{ inputs.preset }}" --format "${{ inputs.format }}")
+        if [ -n "${{ inputs.output }}" ]; then
+          ARGS+=(--output "${{ inputs.output }}")
+        fi
+        if [ -n "${{ inputs.metadata }}" ]; then
+          ARGS+=(--metadata "${{ inputs.metadata }}")
+        fi
+        if [ -n "${{ inputs.baseline }}" ]; then
+          ARGS+=(--baseline "${{ inputs.baseline }}")
+        fi
+        if [ -n "${{ inputs.dbt-dir }}" ]; then
+          ARGS+=(--dbt-dir "${{ inputs.dbt-dir }}")
+        fi
+        if [ "${{ inputs.changed-only }}" = "true" ]; then
+          ARGS+=(--changed-only)
+          BASE="${{ inputs.base-ref }}"
+          if [ -z "$BASE" ] && [ -n "${{ github.base_ref }}" ]; then
+            BASE="origin/${{ github.base_ref }}"
+          fi
+          if [ -n "$BASE" ]; then
+            ARGS+=(--base-ref "$BASE")
+          fi
+        fi
+        if [ -n "${{ inputs.paths }}" ]; then
+          # shellcheck disable=SC2206
+          EXTRA_PATHS=(${{ inputs.paths }})
+          ARGS+=("${EXTRA_PATHS[@]}")
+        fi
+        bqguard "${ARGS[@]}"

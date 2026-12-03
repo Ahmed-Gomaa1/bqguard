@@ -13,10 +13,11 @@ from bqguard.models import normalize_table_name
 
 # Matches comments like:
 #   -- bqguard: ignore=BQ001,BQ003
+#   -- bqguard: ignore=BQ006 -- reason: deduplication required
 #   -- bqguard: ignore
 #   /* bqguard: ignore=BQ002 */
 _IGNORE_RE = re.compile(
-    r"(?:--|/\*)\s*bqguard\s*:\s*ignore(?:=([A-Za-z0-9_,\s-]+))?",
+    r"(?:--|/\*)\s*bqguard\s*:\s*ignore(?:=([A-Za-z0-9_]+(?:\s*,\s*[A-Za-z0-9_]+)*))?",
     re.IGNORECASE,
 )
 

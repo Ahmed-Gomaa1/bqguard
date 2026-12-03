@@ -69,6 +69,24 @@ RULE_SPECS: tuple[RuleSpec, ...] = (
         description="Flag queries whose BigQuery Dry Run cost/bytes exceed configured limits.",
         default_severity=Severity.ERROR,
     ),
+    RuleSpec(
+        id="BQ009",
+        name="limit-does-not-reduce-scan",
+        description="Warn when LIMIT is used on a large table without a WHERE/partition filter (LIMIT does not reduce bytes billed in BigQuery).",
+        default_severity=Severity.WARNING,
+    ),
+    RuleSpec(
+        id="BQ010",
+        name="dbt-incremental-missing-guard",
+        description="Flag dbt incremental models that do not guard source scans with is_incremental().",
+        default_severity=Severity.ERROR,
+    ),
+    RuleSpec(
+        id="BQ011",
+        name="repeated-cte-scan",
+        description="Warn when a CTE reading a large table is referenced multiple times (BigQuery may re-evaluate it per reference).",
+        default_severity=Severity.WARNING,
+    ),
 )
 
 SPECS_BY_ID: dict[str, RuleSpec] = {spec.id: spec for spec in RULE_SPECS}

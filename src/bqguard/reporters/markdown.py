@@ -37,6 +37,13 @@ def render_markdown(summary: AnalysisSummary) -> str:
     ]
     if summary.baseline_suppressed_count > 0:
         lines.append(f"**Suppressed by Baseline:** `{summary.baseline_suppressed_count}`")
+    if summary.total_inline_ignored > 0:
+        lines.append(f"**Suppressed by Inline Ignore:** `{summary.total_inline_ignored}`")
+    if summary.metadata_age_days is not None:
+        lines.append(
+            f"**Metadata Snapshot Age:** `{summary.metadata_age_days}d` "
+            f"(`{summary.metadata_generated_at}`)"
+        )
     if summary.metadata_warning:
         lines.append(f"\n> **Metadata Warning:** {_escape_md(summary.metadata_warning)}")
 

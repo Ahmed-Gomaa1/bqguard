@@ -12,7 +12,7 @@ from colorama import init as colorama_init
 
 from bqguard import __version__
 from bqguard.baseline import save_baseline
-from bqguard.config import BQGuardConfig, load_config
+from bqguard.config import BQGuardConfig, apply_preset, load_config
 from bqguard.loaders.metadata_loader import generate_metadata_sync_sql
 from bqguard.reporters import render_json, render_markdown, render_sarif, render_terminal
 from bqguard.rules.specs import RULE_SPECS
@@ -83,6 +83,12 @@ def main() -> None:
     type=click.Choice(["bigquery", "snowflake", "databricks"], case_sensitive=False),
     default=None,
     help="Target SQL warehouse dialect (overrides bqguard.yaml).",
+)
+@click.option(
+    "--preset",
+    type=click.Choice(["strict", "balanced", "lenient"], case_sensitive=False),
+    default=None,
+    help="Apply a built-in rule strictness preset (strict | balanced | lenient).",
 )
 @click.option(
     "-m",
@@ -171,6 +177,7 @@ def check(
     paths: tuple[str, ...],
     config_path: str | None,
     dialect: str | None,
+    preset: str | None,
     metadata_path: str | None,
     baseline_path: str | None,
     dbt_dir: str | None,
@@ -196,6 +203,8 @@ def check(
         )
 
     cfg: BQGuardConfig = load_config(config_path)
+    if preset:
+        apply_preset(cfg, preset.lower())  # type: ignore[arg-type]
     if dialect:
         cfg.dialect = dialect.lower()  # type: ignore[assignment]
     if fail_on:

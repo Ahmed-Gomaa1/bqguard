@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>bqguard — Official Branding Promo Video Studio</title>
+<style>
+  :root {
+    --bg: #070b14;
+    --panel: #111827;
+    --border: #1f2937;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --green: #22c55e;
+    --red: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    gap: 16px;
+  }
+  .toolbar {
+    width: 100%;
+    max-width: 1120px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 18px;
+  }
+  .title { font-weight: 700; font-size: 1rem; display: flex; align-items: center; gap: 10px; }
+  .pill { font-size: 0.72rem; padding: 2px 8px; border-radius: 999px; background: #0c4a6e; color: #7dd3fc; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  button {
+    background: #1e293b;
+    color: var(--text);
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-size: 0.88rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+  button:hover { background: #334155; }
+  button.primary { background: #0284c7; border-color: #0284c7; }
+  button.primary:hover { background: #0369a1; }
+  button.record { background: #16a34a; border-color: #16a34a; }
+  button.record:hover { background: #15803d; }
+  button:disabled { opacity: 0.55; cursor: not-allowed; }
+  .stage-wrap {
+    width: 100%;
+    max-width: 1120px;
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1px solid #1e293b;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+    background: #020617;
+  }
+  canvas {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+  .status {
+    font-size: 0.85rem;
+    color: var(--muted);
+    max-width: 1120px;
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+  }
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <div class="title">
+      <span>bqguard — 1080p Branding Video</span>
+      <span class="pill">1920×1080 · 24s · 30fps</span>
+    </div>
+    <div class="actions">
+      <button class="primary" id="btn-play">▶ Play / Replay</button>
+      <button id="btn-pause">⏸ Pause</button>
+      <button class="record" id="btn-export">⬇ Export HD Video (.webm)</button>
+    </div>
+  </div>
+
+  <div class="stage-wrap">
+    <canvas id="stage" width="1920" height="1080"></canvas>
+  </div>
+
+  <div class="status">
+    <span id="status-text">Ready — click "Play" to preview or "Export HD Video" to record &amp; download for LinkedIn.</span>
+    <span id="time-text">0.0s / 24.0s</span>
+  </div>
+
+<script>
+const canvas = document.getElementById('stage');
+const ctx = canvas.getContext('2d');
+const W = 1920, H = 1080;
+const DURATION = 24.0;
+
+let playing = true;
+let elapsed = 0;
+let lastTs = null;
+let recording = false;
+
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const easeOut = t => 1 - Math.pow(1 - clamp(t), 3);
+const easeInOut = t => {
+  t = clamp(t);
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+};
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawBackground(t, accentColor = 'rgba(56, 189, 248, 0.14)') {
+  ctx.fillStyle = '#060b16';
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle animated grid
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.06)';
+  ctx.lineWidth = 1;
+  const offset = (t * 18) % 64;
+  for (let x = -64 + offset; x < W; x += 64) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  }
+  for (let y = -64 + offset; y < H; y += 64) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+
+  // Radial glow
+  const grad = ctx.createRadialGradient(W * 0.5, H * 0.45, 60, W * 0.5, H * 0.45, 780);
+  grad.addColorStop(0, accentColor);
+  grad.addColorStop(1, 'rgba(6, 11, 22, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+}
+
+function drawShield(cx, cy, size, glow = '#38bdf8') {
+  ctx.save();
+  ctx.shadowColor = glow;
+  ctx.shadowBlur = 40;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - size * 0.56);
+  ctx.lineTo(cx + size * 0.46, cy - size * 0.34);
+  ctx.lineTo(cx + size * 0.42, cy + size * 0.14);
+  ctx.quadraticCurveTo(cx + size * 0.32, cy + size * 0.46, cx, cy + size * 0.62);
+  ctx.quadraticCurveTo(cx - size * 0.32, cy + size * 0.46, cx - size * 0.42, cy + size * 0.14);
+  ctx.lineTo(cx - size * 0.46, cy - size * 0.34);
+  ctx.closePath();
+  const g = ctx.createLinearGradient(cx, cy - size * 0.56, cx, cy + size * 0.62);
+  g.addColorStop(0, '#0ea5e9');
+  g.addColorStop(1, '#1d4ed8');
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#7dd3fc';
+  ctx.stroke();
+
+  // Checkmark inside shield
+  ctx.shadowBlur = 0;
+  ctx.beginPath();
+  ctx.moveTo(cx - size * 0.18, cy + size * 0.02);
+  ctx.lineTo(cx - size * 0.03, cy + size * 0.17);
+  ctx.lineTo(cx + size * 0.22, cy - size * 0.13);
+  ctx.lineWidth = 10;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#f8fafc';
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawPill(x, y, text, bg, fg, border) {
+  ctx.save();
+  ctx.font = '600 24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  const tw = ctx.measureText(text).width;
+  const pw = tw + 38, ph = 48;
+  roundRect(x, y, pw, ph, 24);
+  ctx.fillStyle = bg;
+  ctx.fill();
+  ctx.strokeStyle = border;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = fg;
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, x + 19, y + ph / 2);
+  ctx.restore();
+  return pw;
+}
+
+// SCENE 1 (0 - 5s): The $20,000/month SQL mistake
+function renderScene1(t) {
+  const lt = t;
+  drawBackground(t, 'rgba(239, 68, 68, 0.16)');
+
+  const a1 = easeOut(lt / 0.7);
+  ctx.save();
+  ctx.globalAlpha = a1;
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '600 32px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('ONE LINE OF SQL PASSES LINTING & CODE REVIEW...', W / 2, 175 + (1 - a1) * 20);
+  ctx.restore();
+
+  // Code card
+  const a2 = easeOut((lt - 0.5) / 0.7);
+  ctx.save();
+  ctx.globalAlpha = a2;
+  const cx = 260, cy = 240, cw = 1400, ch = 220;
+  roundRect(cx, cy, cw, ch, 20);
+  ctx.fillStyle = '#0f172a';
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = '#ef4444';
+  ctx.stroke();
+
+  ctx.font = '600 40px Consolas, "Courier New", monospace';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#64748b';
+  ctx.fillText('WHERE ', cx + 52, cy + 95);
+  ctx.fillStyle = '#fca5a5';
+  ctx.fillText('EXTRACT(YEAR FROM e.event_timestamp) = 2026', cx + 198, cy + 95);
+
+  ctx.font = '500 28px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillStyle = '#f87171';
+  ctx.fillText('✖  Non-SARGable filter disables BigQuery partition pruning  →  Full 4.5 TB scan every hour', cx + 52, cy + 165);
+  ctx.restore();
+
+  // Cost counter
+  const a3 = easeOut((lt - 1.5) / 0.6);
+  const billProgress = easeOut((lt - 1.7) / 2.2);
+  const bill = Math.round(billProgress * 20250);
+  ctx.save();
+  ctx.globalAlpha = a3;
+  ctx.textAlign = 'center';
+  ctx.font = '800 132px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillStyle = '#ef4444';
+  ctx.shadowColor = 'rgba(239,68,68,0.45)';
+  ctx.shadowBlur = 35;
+  ctx.fillText('$' + bill.toLocaleString() + ' / month', W / 2, 680);
+  ctx.shadowBlur = 0;
+
+  ctx.font = '500 34px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillText('4.5 TB × $6.25/TB ≈ $28/run × 24 runs/day — from one query.', W / 2, 765);
+
+  ctx.font = '600 30px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillText('Cloud FinOps dashboards only alert AFTER the bill hits.', W / 2, 855);
+  ctx.restore();
+}
+
+// SCENE 2 (5 - 9.5s): Brand Reveal
+function renderScene2(t) {
+  const lt = t - 5.0;
+  drawBackground(t, 'rgba(56, 189, 248, 0.22)');
+
+  const s = easeOut(lt / 0.8);
+  ctx.save();
+  ctx.translate(W / 2, 330);
+  ctx.scale(0.6 + 0.4 * s, 0.6 + 0.4 * s);
+  ctx.globalAlpha = s;
+  drawShield(0, 0, 210);
+  ctx.restore();
+
+  const aText = easeOut((lt - 0.5) / 0.7);
+  ctx.save();
+  ctx.globalAlpha = aText;
+  ctx.textAlign = 'center';
+  ctx.font = '800 116px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillText('bqguard', W / 2, 575);
+
+  ctx.font = '500 38px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillStyle = '#7dd3fc';
+  ctx.fillText('BigQuery-First, Metadata-Aware SQL & dbt FinOps Guardrail', W / 2, 650);
+
+  ctx.font = '500 30px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillText('Stop expensive queries BEFORE they merge into production.', W / 2, 715);
+  ctx.restore();
+
+  // Feature pills
+  const aPills = easeOut((lt - 1.4) / 0.7);
+  ctx.save();
+  ctx.globalAlpha = aPills;
+  const tags = ['BigQuery', 'Snowflake', 'Databricks SQL', 'dbt Native', 'SARIF 2.1.0', 'Offline CI'];
+  let totalW = 0;
+  ctx.font = '600 24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  const widths = tags.map(tag => ctx.measureText(tag).width + 38);
+  totalW = widths.reduce((a, b) => a + b, 0) + (tags.length - 1) * 18;
+  let px = (W - totalW) / 2;
+  tags.forEach((tag, i) => {
+    drawPill(px, 800 + (1 - aPills) * 20, tag, '#0f172a', '#e0f2fe', '#0284c7');
+    px += widths[i] + 18;
+  });
+  ctx.restore();
+}
+
+// SCENE 3 (9.5 - 15s): CLI Guardrail Catching Issues (Zero False Positives)
+function renderScene3(t) {
+  const lt = t - 9.5;
+  drawBackground(t, 'rgba(56, 189, 248, 0.14)');
+
+  ctx.textAlign = 'left';
+  ctx.font = '700 42px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillText('Catch cost bugs in CI — with zero prod credentials', 140, 120);
+
+  // Terminal window
+  const tx = 140, ty = 165, tw = 1640, th = 790;
+  roundRect(tx, ty, tw, th, 18);
+  ctx.fillStyle = '#0b1120';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#334155';
+  ctx.stroke();
+
+  // Window header bar
+  roundRect(tx, ty, tw, 56, 18);
+  ctx.fillStyle = '#1e293b';
+  ctx.fill();
+  ctx.fillRect(tx, ty + 36, tw, 20);
+  ['#ef4444', '#f59e0b', '#22c55e'].forEach((c, i) => {
+    ctx.beginPath(); ctx.arc(tx + 34 + i * 26, ty + 28, 8, 0, Math.PI * 2);
+    ctx.fillStyle = c; ctx.fill();
+  });
+  ctx.font = '500 22px Consolas, monospace';
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillText('bqguard — Pull Request Guardrail', tx + 135, ty + 35);
+
+  // Typed command
+  const fullCmd = '$ bqguard check examples/sql --metadata metadata.yaml';
+  const typedLen = Math.min(fullCmd.length, Math.floor(lt * 42));
+  ctx.font = '600 30px Consolas, monospace';
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillText(fullCmd.slice(0, typedLen) + (lt < 1.5 ? '▋' : ''), tx + 44, ty + 120);
+
+  const findings = [
+    { at: 1.5, badge: 'ERROR', color: '#ef4444', code: 'BQ001 (L3)', text: 'SELECT e.* on user_events (4.39 TB) inflates bytes billed' },
+    { at: 2.1, badge: 'ERROR', color: '#ef4444', code: 'BQ003 (L7)', text: 'Non-SARGable EXTRACT(YEAR FROM event_timestamp) = 2026' },
+    { at: 2.7, badge: 'ERROR', color: '#ef4444', code: 'BQ002 (L22)', text: 'Missing WHERE partition filter on legacy_checkouts (120 GB)' },
+    { at: 3.3, badge: 'WARN ', color: '#f59e0b', code: 'BQ005 (L9)', text: 'ORDER BY without LIMIT inside CTE sorted_events' },
+    { at: 3.9, badge: 'PASS ', color: '#22c55e', code: 'SMART', text: 'dim_countries (2 MB) & CROSS JOIN UNNEST() ignored — 0 false positives' },
+  ];
+
+  findings.forEach((f, idx) => {
+    const a = easeOut((lt - f.at) / 0.45);
+    if (a <= 0) return;
+    const ry = ty + 185 + idx * 102;
+    ctx.save();
+    ctx.globalAlpha = a;
+    roundRect(tx + 44, ry + (1 - a) * 14, tw - 88, 82, 12);
+    ctx.fillStyle = '#111c33';
+    ctx.fill();
+    ctx.strokeStyle = f.color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.font = '700 24px Consolas, monospace';
+    ctx.fillStyle = f.color;
+    ctx.fillText('[' + f.badge + ']', tx + 70, ry + 50 + (1 - a) * 14);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText(f.code, tx + 210, ry + 50 + (1 - a) * 14);
+    ctx.font = '500 25px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillText(f.text, tx + 410, ry + 50 + (1 - a) * 14);
+    ctx.restore();
+  });
+}
+
+// SCENE 4 (15 - 19.8s): Surgical Auto-Fix & 99.6% Cost Drop
+function renderScene4(t) {
+  const lt = t - 15.0;
+  drawBackground(t, 'rgba(34, 197, 94, 0.16)');
+
+  ctx.textAlign = 'left';
+  ctx.font = '700 44px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillText('Surgical Auto-Fix — preserves comments & formatting', 140, 125);
+
+  // Diff box
+  const dx = 140, dy = 175, dw = 1640, dh = 410;
+  roundRect(dx, dy, dw, dh, 18);
+  ctx.fillStyle = '#0b1120';
+  ctx.fill();
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  const lines = [
+    { kind: 'ctx', text: '  -- header comment & backticks stay untouched' },
+    { kind: 'ctx', text: '  FROM `prod.analytics.user_events` e' },
+    { kind: 'del', text: '- WHERE EXTRACT(YEAR FROM e.event_timestamp) = 2026' },
+    { kind: 'add', text: "+ WHERE e.event_timestamp >= '2026-01-01' AND e.event_timestamp < '2027-01-01'" },
+    { kind: 'ctx', text: "    AND e.event_name = 'order_checkout'" },
+    { kind: 'del', text: '- ORDER BY e.event_timestamp DESC' },
+  ];
+
+  lines.forEach((ln, i) => {
+    const a = easeOut((lt - i * 0.25) / 0.4);
+    if (a <= 0) return;
+    const ly = dy + 42 + i * 56;
+    ctx.save();
+    ctx.globalAlpha = a;
+    if (ln.kind === 'del') {
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.18)';
+      ctx.fillRect(dx + 16, ly - 32, dw - 32, 46);
+      ctx.fillStyle = '#fca5a5';
+    } else if (ln.kind === 'add') {
+      ctx.fillStyle = 'rgba(34, 197, 94, 0.20)';
+      ctx.fillRect(dx + 16, ly - 32, dw - 32, 46);
+      ctx.fillStyle = '#86efac';
+    } else {
+      ctx.fillStyle = '#94a3b8';
+    }
+    ctx.font = '600 28px Consolas, monospace';
+    ctx.fillText(ln.text, dx + 42, ly);
+    ctx.restore();
+  });
+
+  // Impact cards
+  const aCard = easeOut((lt - 1.8) / 0.6);
+  ctx.save();
+  ctx.globalAlpha = aCard;
+
+  const cards = [
+    { x: 140, label: 'BEFORE', value: '4.50 TB', sub: '~$28.13 / run', color: '#ef4444' },
+    { x: 700, label: 'AFTER', value: '18 GB', sub: '~$0.11 / run', color: '#22c55e' },
+    { x: 1260, label: 'SAVINGS', value: '99.6%', sub: 'Verified by AST', color: '#38bdf8' },
+  ];
+  cards.forEach(c => {
+    roundRect(c.x, 650 + (1 - aCard) * 20, 520, 260, 20);
+    ctx.fillStyle = '#0f172a';
+    ctx.fill();
+    ctx.strokeStyle = c.color;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.font = '700 24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillText(c.label, c.x + 260, 710 + (1 - aCard) * 20);
+
+    ctx.font = '800 84px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillStyle = c.color;
+    ctx.fillText(c.value, c.x + 260, 810 + (1 - aCard) * 20);
+
+    ctx.font = '500 26px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillText(c.sub, c.x + 260, 872 + (1 - aCard) * 20);
+  });
+  ctx.restore();
+}
+
+// SCENE 5 (19.8 - 24s): Call to Action
+function renderScene5(t) {
+  const lt = t - 19.8;
+  drawBackground(t, 'rgba(56, 189, 248, 0.22)');
+
+  const a = easeOut(lt / 0.7);
+  ctx.save();
+  ctx.globalAlpha = a;
+  drawShield(W / 2, 235, 150);
+
+  ctx.textAlign = 'center';
+  ctx.font = '800 72px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillText('Protect your warehouse before merge.', W / 2, 425);
+
+  // pip install box
+  const bx = 540, by = 490, bw = 840, bh = 128;
+  roundRect(bx, by, bw, bh, 20);
+  ctx.fillStyle = '#0b1120';
+  ctx.fill();
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 3;
+  ctx.shadowColor = 'rgba(56,189,248,0.4)';
+  ctx.shadowBlur = 30;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  ctx.font = '700 54px Consolas, monospace';
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillText('$ pip install bqguard', W / 2, by + 82);
+
+  ctx.font = '600 32px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillText('github.com/Ahmed-Gomaa1/bqguard   •   pypi.org/project/bqguard', W / 2, 725);
+
+  ctx.font = '500 28px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillText('Open Source (MIT)  •  v0.4.0  •  Python 3.10+  •  CLI + GitHub Actions + SARIF + Web UI', W / 2, 795);
+  ctx.restore();
+}
+
+function render(t) {
+  if (t < 5.0) renderScene1(t);
+  else if (t < 9.5) renderScene2(t);
+  else if (t < 15.0) renderScene3(t);
+  else if (t < 19.8) renderScene4(t);
+  else renderScene5(t);
+
+  // Subtle progress bar at bottom
+  ctx.fillStyle = 'rgba(255,255,255,0.08)';
+  ctx.fillRect(0, H - 8, W, 8);
+  ctx.fillStyle = '#38bdf8';
+  ctx.fillRect(0, H - 8, W * clamp(t / DURATION), 8);
+}
+
+function loop(ts) {
+  if (lastTs === null) lastTs = ts;
+  const dt = (ts - lastTs) / 1000;
+  lastTs = ts;
+
+  if (playing) {
+    elapsed += dt;
+    if (elapsed >= DURATION) {
+      elapsed = DURATION;
+      playing = false;
+      if (recording) finishRecording();
+    }
+  }
+
+  render(elapsed);
+  document.getElementById('time-text').textContent = `${elapsed.toFixed(1)}s / ${DURATION.toFixed(1)}s`;
+  requestAnimationFrame(loop);
+}
+
+let mediaRecorder = null;
+let recordedChunks = [];
+
+function startExport() {
+  if (recording) return;
+  const stream = canvas.captureStream(30);
+  const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+    ? 'video/webm;codecs=vp9'
+    : 'video/webm';
+  recordedChunks = [];
+  mediaRecorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
+  mediaRecorder.ondataavailable = e => { if (e.data.size > 0) recordedChunks.push(e.data); };
+  mediaRecorder.onstop = () => {
+    const blob = new Blob(recordedChunks, { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'bqguard_branding_promo_1080p.webm';
+    a.click();
+    URL.revokeObjectURL(url);
+    document.getElementById('status-text').textContent = 'Export complete! Downloaded bqguard_branding_promo_1080p.webm (ready for LinkedIn).';
+    document.getElementById('btn-export').disabled = false;
+  };
+
+  recording = true;
+  elapsed = 0;
+  lastTs = null;
+  playing = true;
+  document.getElementById('btn-export').disabled = true;
+  document.getElementById('status-text').textContent = 'Recording 24s HD video (1920x1080)... please keep this tab open until complete.';
+  mediaRecorder.start();
+}
+
+function finishRecording() {
+  recording = false;
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+    mediaRecorder.stop();
+  }
+}
+
+document.getElementById('btn-play').addEventListener('click', () => {
+  if (elapsed >= DURATION) elapsed = 0;
+  lastTs = null;
+  playing = true;
+});
+document.getElementById('btn-pause').addEventListener('click', () => {
+  playing = !playing;
+  lastTs = null;
+});
+document.getElementById('btn-export').addEventListener('click', startExport);
+
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

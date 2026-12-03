@@ -162,12 +162,17 @@ def load_dbt_project(
             node.get("original_file_path") or node.get("compiled_path") or f"{model_name}.sql"
         ).replace("\\", "/")
 
+        materialized = config.get("materialized")
+        raw_code = node.get("raw_code") or node.get("raw_sql")
+
         targets.append(
             QueryTarget(
                 source_path=original_path,
                 sql=str(compiled_sql).strip(),
                 model_name=model_name,
                 source_type="dbt",
+                dbt_materialized=str(materialized).lower() if materialized else None,
+                raw_code=str(raw_code) if raw_code else None,
             )
         )
 

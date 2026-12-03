@@ -18,6 +18,9 @@ def render_json(summary: AnalysisSummary) -> str:
         "total_gb_processed": summary.total_gb_processed,
         "total_estimated_cost_usd": summary.total_estimated_cost_usd,
         "baseline_suppressed_count": summary.baseline_suppressed_count,
+        "inline_ignored_count": summary.total_inline_ignored,
+        "metadata_age_days": summary.metadata_age_days,
+        "metadata_generated_at": summary.metadata_generated_at,
         "metadata_warning": summary.metadata_warning,
     }
     return json.dumps(payload, indent=2) + "\n"
