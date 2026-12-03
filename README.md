@@ -58,7 +58,7 @@ Add this to your repository's `.pre-commit-config.yaml`:
 
 ```yaml
 repos:
-  - repo: https://github.com/your-org/bqguard
+  - repo: https://github.com/Ahmed-Gomaa1/bqguard
     rev: v0.2.0
     hooks:
       - id: bqguard
