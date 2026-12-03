@@ -127,11 +127,18 @@ class _PlaygroundHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         return  # Keep terminal output clean
 
-    def _send_json(self, data: Any, status: int = HTTPStatus.OK) -> None:
+    def _send_json(
+        self,
+        data: Any,
+        status: int = HTTPStatus.OK,
+        close_connection: bool = False,
+    ) -> None:
         raw = json.dumps(data).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
+        if close_connection:
+            self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(raw)
 
@@ -162,7 +169,7 @@ class _PlaygroundHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "Invalid Content-Length header"}, status=HTTPStatus.BAD_REQUEST)
             return
         if length > MAX_POST_BYTES:
-            self._send_json({"error": "Request body too large"}, status=413)
+            self._send_json({"error": "Request body too large"}, status=413, close_connection=True)
             return
 
         raw_body = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"

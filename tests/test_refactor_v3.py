@@ -207,13 +207,12 @@ def test_web_server_rejects_oversized_post_with_413():
     try:
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
         try:
-            oversized = b'{"sql":"' + (b"A" * 1_000_050) + b'"}'
-            conn.request(
-                "POST",
-                "/api/analyze",
-                body=oversized,
-                headers={"Content-Type": "application/json"},
-            )
+            # Send only headers with oversized Content-Length to avoid Linux loopback BrokenPipeError
+            # when the server immediately rejects with 413 before reading the body.
+            conn.putrequest("POST", "/api/analyze")
+            conn.putheader("Content-Type", "application/json")
+            conn.putheader("Content-Length", str(1_000_050))
+            conn.endheaders()
             resp = conn.getresponse()
             assert resp.status == 413
             assert b"Request body too large" in resp.read()
