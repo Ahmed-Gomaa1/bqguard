@@ -30,6 +30,83 @@
       --shadow: 0 1px 3px rgba(0, 0, 0, 0.05), 0 1px 2px rgba(0, 0, 0, 0.03);
     }
 
+    [data-theme="midnight"] {
+      --bg: #070a12;
+      --surface: rgba(15, 23, 42, 0.78);
+      --surface-solid: #0d1321;
+      --editor-bg: #060913;
+      --border: rgba(148, 163, 184, 0.16);
+      --border-hover: rgba(56, 189, 248, 0.4);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --cyan: #38bdf8;
+      --indigo: #818cf8;
+      --emerald: #10b981;
+      --emerald-soft: rgba(16, 185, 129, 0.15);
+      --rose: #f43f5e;
+      --rose-soft: rgba(244, 63, 94, 0.15);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.15);
+      --shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+    }
+
+    [data-theme="midnight"] body {
+      background-image:
+        radial-gradient(ellipse 80% 45% at 50% -10%, rgba(56, 189, 248, 0.14), transparent),
+        radial-gradient(ellipse 55% 40% at 85% 5%, rgba(129, 140, 248, 0.11), transparent);
+    }
+    [data-theme="midnight"] header { background: rgba(7, 10, 18, 0.85); }
+    [data-theme="midnight"] .brand-title { color: #f8fafc; }
+    [data-theme="midnight"] .toolbar { background: rgba(13, 19, 33, 0.65); }
+    [data-theme="midnight"] .preset-pill { background: rgba(15, 23, 42, 0.9); color: #cbd5e1; }
+    [data-theme="midnight"] .preset-pill:hover { background: rgba(30, 41, 59, 0.95); color: #fff; }
+    [data-theme="midnight"] .preset-pill.active { background: rgba(56, 189, 248, 0.18); border-color: #38bdf8; color: #e0f2fe; }
+    [data-theme="midnight"] .field-chip { background: #0d1321; }
+    [data-theme="midnight"] .field-chip select option { background: #0d1321; color: #f1f5f9; }
+    [data-theme="midnight"] button.btn-primary { background: linear-gradient(135deg, #38bdf8 0%, #6366f1 100%); color: #060913; }
+    [data-theme="midnight"] .card-header { background: rgba(15, 23, 42, 0.72); }
+    [data-theme="midnight"] .kbd-hint { background: rgba(148, 163, 184, 0.12); color: #94a3b8; }
+    [data-theme="midnight"] textarea { color: #e2e8f0; }
+    [data-theme="midnight"] .findings { background: transparent; }
+    [data-theme="midnight"] .finding { background: rgba(10, 15, 28, 0.92); }
+    [data-theme="midnight"] .finding-msg { color: #e2e8f0; }
+    [data-theme="midnight"] .finding-fix { background: rgba(56, 189, 248, 0.08); border-color: rgba(56, 189, 248, 0.2); color: #7dd3fc; }
+    [data-theme="midnight"] .rule-badge { background: rgba(56, 189, 248, 0.15); border-color: rgba(56, 189, 248, 0.32); color: #e0f2fe; }
+    [data-theme="midnight"] .sev-tag { color: #fda4af; border-color: rgba(244, 63, 94, 0.35); }
+    [data-theme="midnight"] .finding.warning .sev-tag { color: #fcd34d; border-color: rgba(245, 158, 11, 0.35); }
+    [data-theme="midnight"] .save-tag { color: #6ee7b7; border-color: rgba(16, 185, 129, 0.35); }
+    [data-theme="midnight"] .status-pill { color: #fcd34d; border-color: rgba(245, 158, 11, 0.35); }
+    [data-theme="midnight"] .status-pill.ready { color: #6ee7b7; border-color: rgba(16, 185, 129, 0.35); }
+    [data-theme="midnight"] .tab-btn { background: rgba(15, 23, 42, 0.9); }
+    [data-theme="midnight"] .tab-btn.active { background: rgba(56, 189, 248, 0.2); border-color: #38bdf8; color: #e0f2fe; }
+    [data-theme="midnight"] .md-preview { background: #060913; }
+    [data-theme="midnight"] .md-preview h2 { color: #f8fafc; }
+    [data-theme="midnight"] .md-preview h3 { color: #bae6fd; }
+    [data-theme="midnight"] .md-preview p { color: #cbd5e1; }
+    [data-theme="midnight"] .md-preview code { background: #1e293b; color: #7dd3fc; }
+    [data-theme="midnight"] .md-preview th { background: #0f172a; }
+    [data-theme="midnight"] pre { background: #060913; color: #cbd5e1; }
+    [data-theme="midnight"] .diff-add { color: #34d399; background: rgba(16, 185, 129, 0.12); }
+    [data-theme="midnight"] .diff-del { color: #fb7185; background: rgba(244, 63, 94, 0.12); }
+    [data-theme="midnight"] .diff-hunk { color: #38bdf8; }
+    [data-theme="midnight"] .clean-state { color: #6ee7b7; border-color: rgba(16, 185, 129, 0.35); }
+    [data-theme="midnight"] .nav-link:hover { background: rgba(148, 163, 184, 0.12); }
+    [data-theme="midnight"] .footer-note code { background: rgba(56, 189, 248, 0.12); color: #38bdf8; }
+
+    .theme-toggle {
+      font-family: inherit;
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-solid);
+      color: var(--text);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .theme-toggle:hover { border-color: var(--border-hover); }
+
     * { box-sizing: border-box; }
 
     body {
@@ -542,6 +619,7 @@
         <span class="status-dot"></span>
         <span id="runtimeText">Loading Python + bqguard in browser...</span>
       </span>
+      <button id="themeToggle" class="theme-toggle" type="button" title="Switch between White Light and Midnight Blue themes">Midnight Blue</button>
       <a class="nav-link" href="https://github.com/Ahmed-Gomaa1/bqguard" target="_blank" rel="noopener">GitHub</a>
       <a class="nav-link" href="https://pypi.org/project/bqguard/" target="_blank" rel="noopener">PyPI</a>
       <a class="nav-link" href="https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules/README.md" target="_blank" rel="noopener">Rule Docs</a>
@@ -746,6 +824,29 @@ tables:
     const tabRaw = document.getElementById("tabRaw");
     const copyMdBtn = document.getElementById("copyMdBtn");
     const presetButtons = Array.from(document.querySelectorAll(".preset-pill"));
+    const themeToggle = document.getElementById("themeToggle");
+
+    function applyTheme(theme) {
+      if (theme === "midnight") {
+        document.documentElement.setAttribute("data-theme", "midnight");
+        themeToggle.textContent = "Light Theme";
+      } else {
+        document.documentElement.removeAttribute("data-theme");
+        themeToggle.textContent = "Midnight Blue";
+      }
+      try { localStorage.setItem("bqguard_theme", theme); } catch (_) {}
+    }
+
+    try {
+      applyTheme(localStorage.getItem("bqguard_theme") || "light");
+    } catch (_) {
+      applyTheme("light");
+    }
+
+    themeToggle.addEventListener("click", () => {
+      const isMidnight = document.documentElement.getAttribute("data-theme") === "midnight";
+      applyTheme(isMidnight ? "light" : "midnight");
+    });
 
     let lastRawText = "";
 
