@@ -33,6 +33,7 @@ class AnalysisEngine:
         catalog: MetadataCatalog | None = None,
         rules: list[BaseRule] | None = None,
         estimator: CostEstimator | None = None,
+        jobs_cost_map: dict[str, float] | None = None,
     ) -> None:
         if config is None:
             from bqguard.config import BQGuardConfig
@@ -42,6 +43,7 @@ class AnalysisEngine:
         self.catalog = catalog or MetadataCatalog()
         self.rules = rules if rules is not None else list(ALL_RULES)
         self.estimator = estimator
+        self.jobs_cost_map = jobs_cost_map or {}
 
     def analyze_target(self, target: QueryTarget) -> QueryReport:
         """Analyze a single SQL query or compiled dbt model."""
@@ -88,12 +90,23 @@ class AnalysisEngine:
                 else:
                     findings.append(cost_finding)
 
-        # Enrich findings with static metadata-based before/after cost estimates
+        # Enrich findings with confidence scores, adapter cost estimates, and historical JOBS spend
+        self._attach_confidence(findings)
         self._attach_cost_estimates(findings)
+        self._attach_historical_costs(findings)
 
-        # Sort findings deterministically by severity (error -> warning -> info), line, rule_id
+        # Sort findings deterministically: highest historical cost first (if provided),
+        # then severity (error -> warning -> info), highest estimated savings, line, rule_id
         sev_rank = {Severity.ERROR: 0, Severity.WARNING: 1, Severity.INFO: 2, Severity.OFF: 3}
-        findings.sort(key=lambda f: (sev_rank.get(f.severity, 9), f.line or 0, f.rule_id))
+        findings.sort(
+            key=lambda f: (
+                -(f.historical_cost_usd or 0.0),
+                sev_rank.get(f.severity, 9),
+                -(f.estimated_savings_per_run_usd or 0.0),
+                f.line or 0,
+                f.rule_id,
+            )
+        )
 
         # Precompute non-destructive surgical fix preview for PR suggestion blocks
         suggested_fix_sql: str | None = None
@@ -126,6 +139,43 @@ class AnalysisEngine:
             fail_on=self.config.fail_on,
             runs_per_month=self.config.cost.runs_per_month,
         )
+
+    def _attach_confidence(self, findings: list[Finding]) -> None:
+        """Assign high/medium/low confidence to each finding based on metadata backing."""
+        for finding in findings:
+            if finding.rule_id in ("BQ005", "BQ006", "BQ008", "BQ010"):
+                finding.confidence = "high"
+                continue
+            meta = self.catalog.lookup(finding.table) if finding.table else None
+            if meta is not None and meta.size_gb > 0:
+                finding.confidence = "high"
+            elif finding.severity == Severity.ERROR:
+                finding.confidence = "medium"
+            else:
+                finding.confidence = "medium" if finding.table else "low"
+
+    def _attach_historical_costs(self, findings: list[Finding]) -> None:
+        """Attach historical USD spend from INFORMATION_SCHEMA.JOBS / system.billing when available."""
+        if not self.jobs_cost_map:
+            return
+        from bqguard.models import normalize_table_name
+
+        for finding in findings:
+            if not finding.table:
+                continue
+            norm = normalize_table_name(finding.table)
+            usd = self.jobs_cost_map.get(norm)
+            if usd is None:
+                # Suffix match (e.g. `dataset.table` vs `project.dataset.table`)
+                matches = [
+                    v
+                    for k, v in self.jobs_cost_map.items()
+                    if k.endswith(f".{norm}") or norm.endswith(f".{k}")
+                ]
+                if len(matches) == 1:
+                    usd = matches[0]
+            if usd is not None:
+                finding.historical_cost_usd = usd
 
     def _attach_cost_estimates(self, findings: list[Finding]) -> None:
         """Attach conservative adapter-driven before/after USD cost estimates to findings."""

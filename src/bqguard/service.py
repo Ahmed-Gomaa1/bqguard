@@ -37,6 +37,7 @@ class CheckRequest:
     dbt_models: set[str] | None = None
     metadata_path: str | None = None
     baseline_path: str | None = None
+    jobs_cost_path: str | None = None
     changed_only: bool = False
     base_ref: str | None = None
     fix: Literal["off", "dry-run", "apply"] = "off"
@@ -158,8 +159,24 @@ def run_check(cfg: BQGuardConfig, req: CheckRequest) -> CheckOutcome:
     if req.dry_run_cost and cfg.dialect != "bigquery":
         raise BQGuardError("--dry-run is currently supported for `--dialect bigquery` only.")
 
+    jobs_cost_map: dict[str, float] = {}
+    if req.jobs_cost_path:
+        from bqguard.loaders.jobs_loader import load_jobs_cost_map
+
+        try:
+            jobs_cost_map = load_jobs_cost_map(
+                req.jobs_cost_path, price_per_tb_usd=cfg.cost.price_per_tb_usd
+            )
+        except FileNotFoundError as exc:
+            raise BQGuardError(str(exc)) from exc
+
     estimator = BigQueryDryRunEstimator(cfg.cost) if req.dry_run_cost else None
-    engine = AnalysisEngine(config=cfg, catalog=catalog, estimator=estimator)
+    engine = AnalysisEngine(
+        config=cfg,
+        catalog=catalog,
+        estimator=estimator,
+        jobs_cost_map=jobs_cost_map,
+    )
     summary = engine.analyze_many(targets)
     summary.metadata_warning = metadata_warning
     summary.metadata_age_days = catalog.age_days()

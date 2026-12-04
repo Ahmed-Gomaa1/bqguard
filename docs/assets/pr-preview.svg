@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 430" width="920" height="430" role="img" aria-label="bqguard GitHub Pull Request Cost Diff and Surgical Auto-Fix Preview">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0d1117"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="badge" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0ea5e9"/>
+      <stop offset="100%" stop-color="#6366f1"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="920" height="430" rx="14" fill="url(#bg)" stroke="#30363d" stroke-width="1.5"/>
+
+  <!-- GitHub PR Comment Header -->
+  <rect x="0" y="0" width="920" height="52" rx="14" fill="#161b22"/>
+  <rect x="0" y="38" width="920" height="14" fill="#161b22"/>
+  <line x1="0" y1="52" x2="920" y2="52" stroke="#30363d" stroke-width="1"/>
+
+  <rect x="20" y="13" width="26" height="26" rx="7" fill="url(#badge)"/>
+  <path d="M33 19l6 2.5v4.5c0 3.5-2.5 6.2-6 7.5-3.5-1.3-6-4-6-7.5v-4.5L33 19z" fill="none" stroke="#fff" stroke-width="1.8"/>
+
+  <text x="56" y="31" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="14" font-weight="700">bqguard-bot</text>
+  <rect x="148" y="17" width="32" height="18" rx="9" fill="#21262d" stroke="#30363d"/>
+  <text x="155" y="30" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="10" font-weight="600">bot</text>
+  <text x="190" y="31" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="12">commented on Pull Request #42 · offline CI (0 prod credentials)</text>
+
+  <!-- Status & Savings Banner -->
+  <text x="24" y="84" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="17" font-weight="700">bqguard — BigQuery Cost &amp; Performance Report</text>
+
+  <rect x="24" y="98" width="68" height="24" rx="6" fill="#3d151d" stroke="#f85149"/>
+  <text x="41" y="114" fill="#ff7b72" font-family="ui-monospace, Consolas, monospace" font-size="12" font-weight="700">FAIL</text>
+
+  <rect x="102" y="98" width="236" height="24" rx="6" fill="#0d2a20" stroke="#2ea043"/>
+  <text x="114" y="114" fill="#56d364" font-family="ui-monospace, Consolas, monospace" font-size="12" font-weight="700">Est. Savings: ~$19,447 / month</text>
+
+  <rect x="348" y="98" width="292" height="24" rx="6" fill="#13233a" stroke="#388bfd"/>
+  <text x="360" y="114" fill="#79c0ff" font-family="ui-monospace, Consolas, monospace" font-size="12" font-weight="700">PR Cost Diff vs main: $27.47 -&gt; $0.46 (-98.3%)</text>
+
+  <rect x="650" y="98" width="246" height="24" rx="6" fill="#21262d" stroke="#30363d"/>
+  <text x="662" y="114" fill="#c9d1d9" font-family="ui-monospace, Consolas, monospace" font-size="11.5">Precision: 100% · Recall: 100%</text>
+
+  <!-- Findings Table -->
+  <rect x="24" y="138" width="872" height="122" rx="8" fill="#0d1117" stroke="#30363d"/>
+  <rect x="24" y="138" width="872" height="30" rx="8" fill="#161b22"/>
+  <line x1="24" y1="168" x2="896" y2="168" stroke="#30363d"/>
+  <text x="38" y="157" fill="#8b949e" font-family="-apple-system, Segoe UI, sans-serif" font-size="11" font-weight="700">SEVERITY</text>
+  <text x="115" y="157" fill="#8b949e" font-family="-apple-system, Segoe UI, sans-serif" font-size="11" font-weight="700">CONF.</text>
+  <text x="175" y="157" fill="#8b949e" font-family="-apple-system, Segoe UI, sans-serif" font-size="11" font-weight="700">RULE</text>
+  <text x="245" y="157" fill="#8b949e" font-family="-apple-system, Segoe UI, sans-serif" font-size="11" font-weight="700">SAVINGS / RUN</text>
+  <text x="385" y="157" fill="#8b949e" font-family="-apple-system, Segoe UI, sans-serif" font-size="11" font-weight="700">FINDING (RANKED BY REAL SPEND)</text>
+
+  <!-- Row 1 -->
+  <line x1="24" y1="199" x2="896" y2="199" stroke="#21262d"/>
+  <text x="38" y="188" fill="#ff7b72" font-family="ui-monospace, Consolas, monospace" font-size="11.5" font-weight="700">ERROR</text>
+  <text x="115" y="188" fill="#56d364" font-family="ui-monospace, Consolas, monospace" font-size="11.5">high</text>
+  <text x="175" y="188" fill="#58a6ff" font-family="ui-monospace, Consolas, monospace" font-size="11.5" font-weight="700">BQ003</text>
+  <text x="245" y="188" fill="#56d364" font-family="ui-monospace, Consolas, monospace" font-size="11.5">~$26.55/run</text>
+  <text x="385" y="188" fill="#e6edf3" font-family="-apple-system, Segoe UI, sans-serif" font-size="12">EXTRACT(YEAR FROM e.event_timestamp) breaks partition pruning (4.39 TB)</text>
+
+  <!-- Row 2 -->
+  <line x1="24" y1="230" x2="896" y2="230" stroke="#21262d"/>
+  <text x="38" y="219" fill="#ff7b72" font-family="ui-monospace, Consolas, monospace" font-size="11.5" font-weight="700">ERROR</text>
+  <text x="115" y="219" fill="#56d364" font-family="ui-monospace, Consolas, monospace" font-size="11.5">high</text>
+  <text x="175" y="219" fill="#58a6ff" font-family="ui-monospace, Consolas, monospace" font-size="11.5" font-weight="700">BQ001</text>
+  <text x="245" y="219" fill="#56d364" font-family="ui-monospace, Consolas, monospace" font-size="11.5">~$20.60/run</text>
+  <text x="385" y="219" fill="#e6edf3" font-family="-apple-system, Segoe UI, sans-serif" font-size="12">SELECT e.* scans heaviest cols: payload_json (2.05 TB), raw_headers (1.17 TB)</text>
+
+  <!-- Row 3 -->
+  <text x="38" y="249" fill="#d29922" font-family="ui-monospace, Consolas, monospace" font-size="11.5" font-weight="700">WARN</text>
+  <text x="115" y="249" fill="#56d364" font-family="ui-monospace, Consolas, monospace" font-size="11.5">high</text>
+  <text x="175" y="249" fill="#58a6ff" font-family="ui-monospace, Consolas, monospace" font-size="11.5" font-weight="700">BQ005</text>
+  <text x="245" y="249" fill="#8b949e" font-family="ui-monospace, Consolas, monospace" font-size="11.5">auto-fixable</text>
+  <text x="385" y="249" fill="#e6edf3" font-family="-apple-system, Segoe UI, sans-serif" font-size="12">ORDER BY inside CTE `sorted_events` has no LIMIT (wasted distributed sort)</text>
+
+  <!-- Surgical Auto-Fix Suggestion Box -->
+  <rect x="24" y="276" width="872" height="132" rx="8" fill="#0d1117" stroke="#30363d"/>
+  <rect x="24" y="276" width="872" height="30" rx="8" fill="#161b22"/>
+  <line x1="24" y1="306" x2="896" y2="306" stroke="#30363d"/>
+  <text x="38" y="295" fill="#c9d1d9" font-family="-apple-system, Segoe UI, sans-serif" font-size="12" font-weight="700">Suggested Surgical Auto-Fix (comments &amp; formatting preserved · AST-verified)</text>
+  <rect x="760" y="281" width="124" height="20" rx="5" fill="#238636"/>
+  <text x="774" y="295" fill="#ffffff" font-family="-apple-system, Segoe UI, sans-serif" font-size="11" font-weight="700">Commit suggestion</text>
+
+  <rect x="25" y="314" width="870" height="22" fill="#3d151d"/>
+  <text x="38" y="329" fill="#ff7b72" font-family="ui-monospace, Consolas, monospace" font-size="12">-   WHERE EXTRACT(YEAR FROM e.event_timestamp) = 2026</text>
+
+  <rect x="25" y="336" width="870" height="22" fill="#0d2a20"/>
+  <text x="38" y="351" fill="#56d364" font-family="ui-monospace, Consolas, monospace" font-size="12">+   WHERE e.event_timestamp &gt;= '2026-01-01' AND e.event_timestamp &lt; '2027-01-01'</text>
+
+  <text x="38" y="373" fill="#8b949e" font-family="ui-monospace, Consolas, monospace" font-size="12">      AND e.event_name LIKE '%checkout'</text>
+
+  <rect x="25" y="380" width="870" height="22" fill="#3d151d"/>
+  <text x="38" y="395" fill="#ff7b72" font-family="ui-monospace, Consolas, monospace" font-size="12">-   ORDER BY e.event_timestamp DESC</text>
+</svg>
