@@ -551,8 +551,7 @@
   <div class="toolbar">
     <div class="preset-group" id="presetGroup">
       <span class="preset-label">Examples</span>
-      <button class="preset-pill active" data-preset="bigquery_bad" type="button">BigQuery · Expensive</button>
-      <button class="preset-pill" data-preset="bigquery_good" type="button">BigQuery · Clean</button>
+      <button class="preset-pill active" data-preset="bigquery_bad" type="button">BigQuery</button>
       <button class="preset-pill" data-preset="snowflake_demo" type="button">Snowflake</button>
       <button class="preset-pill" data-preset="databricks_demo" type="button">Databricks SQL</button>
     </div>
@@ -689,25 +688,6 @@ tables:
     size_gb: 600.0
     partition_column: event_timestamp
     partition_data_type: TIMESTAMP`
-      },
-      bigquery_good: {
-        dialect: "bigquery",
-        runs: 30,
-        sql: `SELECT
-  e.event_id,
-  e.user_id,
-  e.event_timestamp
-FROM \`prod.analytics.user_events\` e
-WHERE e.event_timestamp >= TIMESTAMP('2026-12-01 00:00:00')
-  AND e.event_timestamp < TIMESTAMP('2026-12-02 00:00:00')
-  AND e.event_name LIKE 'web_checkout%'`,
-        meta: `generated_at: "2026-12-04"
-tables:
-  - name: prod.analytics.user_events
-    size_gb: 4500.0
-    partition_column: event_timestamp
-    partition_data_type: TIMESTAMP
-    cluster_columns: [country_code, event_name]`
       },
       snowflake_demo: {
         dialect: "snowflake",
