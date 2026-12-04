@@ -391,6 +391,47 @@ def generate_baseline(
     click.echo(f"Baseline written to {output_file} ({total} finding(s) across {len(baseline.entries)} fingerprint(s)).")
 
 
+@main.command("explain-snowflake")
+@click.argument("explain_file", type=click.Path(exists=True, dir_okay=False))
+@click.option(
+    "-f",
+    "--format",
+    "output_format",
+    type=click.Choice(["terminal", "json"], case_sensitive=False),
+    default="terminal",
+    show_default=True,
+    help="Output format.",
+)
+def explain_snowflake(explain_file: str, output_format: str) -> None:
+    """Analyze a Snowflake EXPLAIN (JSON or TEXT) plan for micro-partition pruning efficiency."""
+    import json
+
+    from bqguard.adapters import get_adapter
+
+    text = Path(explain_file).read_text(encoding="utf-8")
+    report = get_adapter("snowflake").analyze_explain(text)
+    if report is None:
+        raise click.ClickException(
+            "Could not parse Snowflake partition pruning stats (`partitionsAssigned` / `partitionsTotal`)."
+        )
+
+    if output_format.lower() == "json":
+        click.echo(json.dumps(report.model_dump(mode="json"), indent=2))
+    else:
+        pruned_pct = round(report.pruned_ratio * 100.0, 1)
+        click.echo(
+            f"Snowflake EXPLAIN Pruning: {report.partitions_assigned}/{report.partitions_total} "
+            f"partitions scanned ({report.scanned_pct}% scanned, {pruned_pct}% pruned)"
+        )
+        if report.bytes_assigned is not None:
+            click.echo(f"Bytes Assigned: {report.bytes_assigned / (1024**3):,.2f} GB")
+        if report.pruning_warning:
+            click.echo(f"[WARN] {report.pruning_warning}")
+
+    if report.pruning_warning:
+        sys.exit(1)
+
+
 @main.command("ui")
 @click.option("--host", default="127.0.0.1", show_default=True, help="Host interface to bind.")
 @click.option("--port", type=int, default=8765, show_default=True, help="Local port for the playground.")

@@ -81,6 +81,14 @@ def render_terminal(summary: AnalysisSummary, use_color: bool = True) -> str:
         f"Status: {status_text} | Queries: {summary.total_queries} | "
         f"Errors: {summary.total_errors} | Warnings: {summary.total_warnings}"
     )
+    if summary.pr_cost_diff is not None:
+        d = summary.pr_cost_diff
+        sign = "+" if d.delta_usd > 0 else ""
+        pct_str = f" ({sign}{d.delta_pct:.1f}%)" if d.delta_pct is not None else ""
+        lines.append(
+            f"PR Cost Diff vs {d.base_ref}: ${d.base_estimated_cost_usd:,.2f} -> "
+            f"${d.head_estimated_cost_usd:,.2f} ({sign}${d.delta_usd:,.2f}/run{pct_str})"
+        )
     if summary.total_estimated_savings_per_run_usd > 0:
         lines.append(
             f"Est. Potential Savings: ~${summary.total_estimated_savings_per_run_usd:,.2f}/run "

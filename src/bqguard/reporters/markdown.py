@@ -46,6 +46,15 @@ def render_markdown(summary: AnalysisSummary) -> str:
         f"**Status:** `{status}` | **Queries:** `{summary.total_queries}` | "
         f"**Errors:** `{summary.total_errors}` | **Warnings:** `{summary.total_warnings}`",
     ]
+    if summary.pr_cost_diff is not None:
+        d = summary.pr_cost_diff
+        sign = "+" if d.delta_usd > 0 else ""
+        pct_str = f" ({sign}{d.delta_pct:.1f}%)" if d.delta_pct is not None else ""
+        lines.append(
+            f"**PR Cost Diff vs `{d.base_ref}`:** "
+            f"`{_format_usd(d.base_estimated_cost_usd)}` -> `{_format_usd(d.head_estimated_cost_usd)}` "
+            f"**`{sign}{_format_usd(d.delta_usd)} / run{pct_str}`**"
+        )
     if summary.total_estimated_savings_per_run_usd > 0:
         lines.append(
             f"**Est. Potential Savings:** ~`{_format_usd(summary.total_estimated_savings_per_run_usd)} / run` "
@@ -76,6 +85,16 @@ def render_markdown(summary: AnalysisSummary) -> str:
         has_issues = bool(report.findings or report.parse_error)
         file_badge = "FAIL" if (report.error_count > 0 or report.parse_error) else ("WARN" if report.warning_count > 0 else "PASS")
         lines.append(f"### `{report.target.source_path}` — `{file_badge}`")
+
+        if report.cost_diff is not None:
+            d = report.cost_diff
+            sign = "+" if d.delta_usd > 0 else ""
+            pct_str = f" ({sign}{d.delta_pct:.1f}%)" if d.delta_pct is not None else ""
+            lines.append(
+                f"> **Cost Diff vs `{d.base_ref}`:** "
+                f"`{_format_usd(d.base_estimated_cost_usd)}` -> `{_format_usd(d.head_estimated_cost_usd)}` "
+                f"(`{sign}{_format_usd(d.delta_usd)}/run{pct_str}`)"
+            )
 
         if report.cost_estimate is not None:
             if report.cost_estimate.error:

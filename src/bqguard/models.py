@@ -188,12 +188,23 @@ class CostEstimate(BaseModel):
     error: str | None = None
 
 
+class CostDiff(BaseModel):
+    """Comparison of estimated per-run query cost between a git base ref and current PR."""
+
+    base_ref: str
+    base_estimated_cost_usd: float = 0.0
+    head_estimated_cost_usd: float = 0.0
+    delta_usd: float = 0.0
+    delta_pct: float | None = None
+
+
 class QueryReport(BaseModel):
     """Analysis result for a single QueryTarget."""
 
     target: QueryTarget
     findings: list[Finding] = Field(default_factory=list)
     cost_estimate: CostEstimate | None = None
+    cost_diff: CostDiff | None = None
     parse_error: str | None = None
     inline_ignored_count: int = 0
     inline_ignored_rules: list[str] = Field(default_factory=list)
@@ -230,6 +241,7 @@ class AnalysisSummary(BaseModel):
     metadata_generated_at: str | None = None
     baseline_suppressed_count: int = 0
     runs_per_month: int = 30
+    pr_cost_diff: CostDiff | None = None
 
     @property
     def total_estimated_savings_per_run_usd(self) -> float:

@@ -408,7 +408,7 @@ bqguard ui --port 8765
 ## Development & Testing
 
 ```bash
-# Run the full test suite (64 tests covering AST rules, cost estimation, GitHub suggestions, surgical patching, dbt, git, baseline, SARIF, Golden Corpus, and Web UI)
+# Run the full test suite (66 tests covering AST rules, warehouse adapters, Snowflake EXPLAIN pruning, PR cost diff, GitHub suggestions, surgical patching, dbt, git, baseline, SARIF, Golden Corpus, and Web UI)
 pytest -v
 ```
 

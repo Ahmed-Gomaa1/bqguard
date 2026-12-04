@@ -128,7 +128,10 @@ class AnalysisEngine:
         )
 
     def _attach_cost_estimates(self, findings: list[Finding]) -> None:
-        """Attach conservative metadata-based before/after USD cost estimates to findings."""
+        """Attach conservative adapter-driven before/after USD cost estimates to findings."""
+        from bqguard.adapters import get_adapter
+
+        adapter = get_adapter(self.config.dialect)
         price_per_tb = self.config.cost.price_per_tb_usd
         for finding in findings:
             if not finding.table:
@@ -137,28 +140,71 @@ class AnalysisEngine:
             if meta is None or meta.size_gb <= 0:
                 continue
 
-            before_gb: float | None = None
-            after_gb: float | None = None
-
-            if finding.rule_id in ("BQ002", "BQ003", "BQ009"):
-                before_gb = meta.size_gb
-                # Conservative 30-day partition / slice pruning estimate
-                after_gb = round(meta.size_gb / 30.0, 4)
-            elif finding.rule_id == "BQ001":
-                col_total = sum(meta.column_sizes_gb.values()) if meta.column_sizes_gb else 0.0
-                before_gb = max(meta.size_gb, col_total)
-                after_gb = round(before_gb * (0.25 if col_total > 0 else 0.50), 4)
-            elif finding.rule_id == "BQ011":
-                before_gb = meta.size_gb * 2.0
-                after_gb = meta.size_gb
-
-            if before_gb is not None and after_gb is not None:
-                before_usd = round((before_gb / 1024.0) * price_per_tb, 4)
-                after_usd = round((after_gb / 1024.0) * price_per_tb, 4)
+            est = adapter.estimate_finding_cost(finding, meta, price_per_tb_usd=price_per_tb)
+            if est is not None:
+                before_usd, after_usd = est
                 savings_usd = round(max(0.0, before_usd - after_usd), 4)
                 finding.estimated_cost_before_usd = before_usd
                 finding.estimated_cost_after_usd = after_usd
                 finding.estimated_savings_per_run_usd = savings_usd
+
+    def estimate_report_static_cost_usd(self, report: QueryReport) -> float:
+        """Estimate a query's current per-run USD cost from metadata and its AST findings."""
+        if report.parse_error:
+            return 0.0
+        from sqlglot import exp
+
+        from bqguard.adapters import get_adapter
+        from bqguard.engine.parser import get_cte_names, table_full_name
+
+        parsed = parse_sql(report.target.sql, dialect=self.config.dialect)
+        if parsed.parse_error or not parsed.expressions:
+            return 0.0
+
+        adapter = get_adapter(self.config.dialect)
+        price_per_tb = self.config.cost.price_per_tb_usd
+
+        # Collect distinct physical tables referenced in the query
+        physical_metas = {}
+        for expr in parsed.expressions:
+            cte_names = get_cte_names(expr)
+            for tbl in expr.find_all(exp.Table):
+                fqn = table_full_name(tbl)
+                if not fqn or fqn in cte_names:
+                    continue
+                meta = self.catalog.lookup(fqn)
+                if meta is not None and meta.size_gb > 0:
+                    physical_metas[meta.normalized_name] = meta
+
+        # Map rule IDs hitting each normalized table
+        rules_by_table: dict[str, set[str]] = {}
+        for f in report.findings:
+            if f.table:
+                meta = self.catalog.lookup(f.table)
+                key = meta.normalized_name if meta else f.table.lower()
+                rules_by_table.setdefault(key, set()).add(f.rule_id)
+
+        total_gb = 0.0
+        for key, meta in physical_metas.items():
+            table_rules = rules_by_table.get(key, set())
+            has_full_scan_issue = bool(table_rules & {"BQ002", "BQ003", "BQ009"})
+            has_select_star = "BQ001" in table_rules
+
+            if has_full_scan_issue:
+                scan_gb = meta.size_gb
+            elif meta.normalized_partition_column:
+                scan_gb = meta.size_gb / 30.0
+            else:
+                scan_gb = meta.size_gb
+
+            if not has_select_star:
+                scan_gb *= 0.5
+            if "BQ011" in table_rules:
+                scan_gb *= 2.0
+
+            total_gb += scan_gb
+
+        return adapter.gb_to_usd(total_gb, price_per_tb_usd=price_per_tb)
 
     def _evaluate_cost_threshold(
         self,

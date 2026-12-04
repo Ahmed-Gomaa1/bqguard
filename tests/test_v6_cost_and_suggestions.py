@@ -163,3 +163,105 @@ def test_online_playground_and_pages_workflow_are_valid() -> None:
     assert workflow.exists()
     wf = yaml.safe_load(workflow.read_text(encoding="utf-8"))
     assert "deploy" in wf["jobs"]
+
+
+def test_warehouse_adapters_and_snowflake_explain_pruning(tmp_path: Path) -> None:
+    from bqguard.adapters import ADAPTERS, get_adapter
+
+    assert set(ADAPTERS.keys()) == {"bigquery", "snowflake", "databricks"}
+    assert get_adapter("bigquery").supports_live_dry_run is True
+    assert get_adapter("snowflake").supports_live_dry_run is False
+    assert "information_schema" in get_adapter("databricks").sync_metadata_sql("main.lakehouse").lower()
+
+    # 1. Poor pruning in Snowflake EXPLAIN USING JSON
+    bad_json = json.dumps(
+        {"GlobalStats": {"partitionsTotal": 500, "partitionsAssigned": 480, "bytesAssigned": 5 * 1024**3}}
+    )
+    bad_report = get_adapter("snowflake").analyze_explain(bad_json)
+    assert bad_report is not None
+    assert bad_report.partitions_assigned == 480
+    assert bad_report.partitions_total == 500
+    assert bad_report.pruning_warning is not None
+
+    # 2. Good pruning in Snowflake EXPLAIN USING TEXT
+    good_text = "GlobalStats: partitionsTotal=500, partitionsAssigned=10, bytesAssigned=104857600"
+    good_report = get_adapter("snowflake").analyze_explain(good_text)
+    assert good_report is not None
+    assert good_report.pruned_ratio == 0.98
+    assert good_report.pruning_warning is None
+
+    # 3. CLI `bqguard explain-snowflake`
+    bad_file = tmp_path / "bad_explain.json"
+    bad_file.write_text(bad_json, encoding="utf-8")
+    good_file = tmp_path / "good_explain.txt"
+    good_file.write_text(good_text, encoding="utf-8")
+
+    runner = CliRunner()
+    r_bad = runner.invoke(main, ["explain-snowflake", str(bad_file)])
+    assert r_bad.exit_code == 1
+    assert "Poor Snowflake micro-partition pruning" in r_bad.output
+
+    r_good = runner.invoke(main, ["explain-snowflake", str(good_file), "--format", "json"])
+    assert r_good.exit_code == 0
+    assert json.loads(r_good.output)["pruned_ratio"] == 0.98
+
+
+def test_pr_cost_diff_against_main_branch(tmp_path: Path) -> None:
+    import subprocess
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "dev@example.com"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "Dev"], cwd=repo, check=True)
+
+    meta = repo / "metadata.yaml"
+    meta.write_text(
+        """generated_at: "2026-12-04"
+tables:
+  - name: prod.analytics.user_events
+    size_gb: 4500.0
+    partition_column: event_timestamp
+    partition_data_type: TIMESTAMP
+""",
+        encoding="utf-8",
+    )
+    sql_file = repo / "daily_events.sql"
+    # Base (main): expensive SELECT * + non-SARGable DATE()
+    sql_file.write_text(
+        "SELECT * FROM `prod.analytics.user_events` WHERE DATE(event_timestamp) = '2026-12-03'\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+
+    # Feature PR: fix SELECT * and rewrite to SARGable range
+    subprocess.run(["git", "checkout", "-b", "fix/prune"], cwd=repo, check=True, capture_output=True)
+    sql_file.write_text(
+        "SELECT user_id FROM `prod.analytics.user_events` "
+        "WHERE event_timestamp >= TIMESTAMP('2026-12-03 00:00:00') "
+        "AND event_timestamp < TIMESTAMP('2026-12-04 00:00:00')\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "daily_events.sql"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-m", "fix pruning"], cwd=repo, check=True, capture_output=True)
+
+    runner = CliRunner()
+    res = runner.invoke(
+        main,
+        [
+            "check",
+            str(sql_file),
+            "--metadata",
+            str(meta),
+            "--changed-only",
+            "--base-ref",
+            "main",
+            "--format",
+            "markdown",
+        ],
+    )
+    assert res.exit_code == 0
+    assert "PR Cost Diff vs `main`:" in res.output
+    assert "-98.3%" in res.output
+
