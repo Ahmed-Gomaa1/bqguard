@@ -185,8 +185,9 @@ bqguard ui --port 8765
 | `bqguard check [PATHS...]` | Analyze raw `.sql` files and/or compiled `dbt` models for cost & performance violations. |
 | `bqguard baseline [PATHS...]` | Snapshot current violations into a line-independent JSON baseline file. |
 | `bqguard sync-sql --dataset <NAME>` | Print a safe, read-only `INFORMATION_SCHEMA` query to refresh `metadata.yaml`. |
+| `bqguard explain-snowflake <FILE>` | Analyze Snowflake `EXPLAIN USING JSON` or `TEXT` output for micro-partition pruning efficiency. |
 | `bqguard init` | Create starter `bqguard.yaml` and `metadata.yaml` files. |
-| `bqguard rules` | List all built-in rules (`BQ001`–`BQ008`) and mark `[auto-fix]` capabilities. |
+| `bqguard rules` | List all built-in rules (`BQ001`–`BQ011`) and mark `[auto-fix]` capabilities. |
 | `bqguard ui` | Launch the local interactive SQL playground bound to `127.0.0.1`. |
 
 ### Key `bqguard check` Options
@@ -200,14 +201,15 @@ bqguard ui --port 8765
 | `--dbt-dir <PATH>` | — | Path to a compiled `dbt` project root (or `target/` directory). |
 | `--dbt-model <NAME>` | all | Restrict dbt analysis to specific model name(s) (repeatable). |
 | `--changed-only` | `false` | Inspect only `.sql` files / dbt models modified in git. |
-| `--base-ref <REF>` | — | Git base ref for PR diffs (e.g., `origin/main`). Implies `--changed-only`. |
+| `--base-ref <REF>` | — | Git base ref for PR diffs (e.g., `origin/main`). Implies `--changed-only` and computes **PR Cost Diff vs. base branch**. |
 | `--baseline <PATH>` | — | Suppress legacy findings recorded in a baseline JSON file. |
 | `--fix` / `--fix-dry-run` | `false` | Apply or preview safe surgical AST fixes (`BQ003`, `BQ005`). |
+| `--runs-per-month <INT>` | `30` | Expected monthly runs per query for projected savings (e.g., `30` daily, `720` hourly). |
 | `--dry-run` | `false` | Run free BigQuery Dry Run API to estimate exact GB scanned & USD cost (`BQ008`). |
 | `--max-cost-usd <FLOAT>` | `5.0` | Override maximum allowed USD cost per query in `--dry-run` mode. |
 | `--max-gb <FLOAT>` | — | Override maximum allowed GB scanned per query in `--dry-run` mode. |
 | `--fail-on <LEVEL>` | `error` | Exit non-zero on `error` (default) or `warning`. |
-| `-f, --format <FMT>` | `terminal` | Output format: `terminal`, `markdown`, `json`, or `sarif`. |
+| `-f, --format <FMT>` | `terminal` | Output format: `terminal`, `markdown` (includes GitHub ` ```suggestion ` blocks & rule doc links), `json`, or `sarif`. |
 | `-o, --output <PATH>` | stdout | Write formatted report to a file (e.g., `bqguard.sarif` or `pr-comment.md`). |
 
 ---
@@ -218,6 +220,7 @@ bqguard ui --port 8765
 
 ```yaml
 dialect: bigquery            # bigquery | snowflake | databricks
+preset: balanced             # strict | balanced | lenient
 min_table_size_gb: 1.0       # Tables smaller than this are skipped by high-cost rules
 max_metadata_age_days: 30    # Warn when metadata snapshot exceeds this age
 fail_on_stale_metadata: false
@@ -233,9 +236,13 @@ rules:
   BQ006: warning
   BQ007: warning
   BQ008: error
+  BQ009: warning
+  BQ010: error
+  BQ011: warning
 
 cost:
   price_per_tb_usd: 6.25
+  runs_per_month: 30         # 30 = daily, 720 = hourly
   max_cost_usd: 5.0
   warn_cost_usd: 1.0
   # max_gb_scanned: 500
@@ -244,7 +251,7 @@ cost:
 ### `metadata.yaml` (Offline Metadata Snapshot)
 
 ```yaml
-generated_at: "2026-12-03"
+generated_at: "2026-12-04"
 tables:
   - name: prod.analytics.user_events
     size_gb: 4500.0
@@ -255,6 +262,11 @@ tables:
     cluster_columns:
       - country_code
       - event_name
+    columns: [event_id, user_id, event_timestamp, country_code, event_name, payload_json]
+    column_sizes_gb:               # Optional: highlights heaviest columns in BQ001 & refines SELECT * savings
+      payload_json: 2100.0
+      raw_headers: 1200.0
+      event_id: 80.0
     require_partition_filter: true
 
   - name: prod.analytics.dim_countries
@@ -312,9 +324,11 @@ See the full [Rules Reference](docs/rules/README.md) for bad/good SQL examples, 
 | Static AST rules (`BQ001`–`BQ011`, excl. `BQ008`) | Full | Full | Full |
 | Idiomatic array/table expansion allowed | `UNNEST` | `LATERAL FLATTEN` | `LATERAL VIEW EXPLODE` |
 | Surgical Auto-Fix (`BQ003`, `BQ005`) | Full | Full (`TO_DATE`, `YEAR`) | Full (`YEAR`, `DATE`) |
-| Offline Metadata Snapshot + Freshness TTL | Full | Full | Full |
+| Offline Metadata Snapshot + Per-Column Sizes + TTL | Full | Full | Full |
 | `sync-sql` metadata export query | Full | Sizes + `clustering_key` | Table list (pair with `DESCRIBE DETAIL`) |
 | Live Dry Run byte/USD cost check (`BQ008`) | Full (free API) | — | — |
+| `EXPLAIN` micro-partition pruning check | — | Full (`explain-snowflake`) | — |
+| PR Cost Diff vs. base branch (`--base-ref`) | Full | Full | Full |
 
 ---
 
@@ -328,7 +342,7 @@ Drop `bqguard` into any Pull Request workflow in a few lines:
   with:
     fetch-depth: 0
 
-- uses: Ahmed-Gomaa1/bqguard@v0.5.0
+- uses: Ahmed-Gomaa1/bqguard@v0.6.0
   with:
     metadata: metadata.yaml
     preset: balanced
@@ -363,7 +377,7 @@ Add to your repository's `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/Ahmed-Gomaa1/bqguard
-    rev: v0.5.0
+    rev: v0.6.0
     hooks:
       - id: bqguard
         args: ["--metadata", "metadata.yaml"]
@@ -373,8 +387,8 @@ repos:
 
 ## Local & Online Web Playground
 
-Try `bqguard` directly in your browser with **zero installation** (100% client-side via Pyodide WebAssembly, hosted via GitHub Pages):
-- **Online Playground:** [docs/playground/index.html](docs/playground/index.html) (`https://ahmed-gomaa1.github.io/bqguard/` once GitHub Pages is enabled)
+Try `bqguard` directly in your browser with **zero installation** (100% client-side via Pyodide WebAssembly, with Light & Midnight Blue themes):
+- **Live Online Playground:** https://ahmed-gomaa1.github.io/bqguard/
 
 Or run the local interactive browser UI with built-in BigQuery, Snowflake, and Databricks presets, live metadata editing, PR Markdown preview, and surgical Auto-Fix diffs:
 
@@ -398,10 +412,9 @@ bqguard ui --port 8765
 
 ## Known Limitations & Roadmap
 
-- **Per-Column Byte Sizes:** BigQuery is columnar, so `SELECT *` cost scales with column widths rather than total table size alone; adding optional per-column size metadata is planned.
-- **Pre-Execution Only (`INFORMATION_SCHEMA.JOBS` Roadmap):** `bqguard` is a preventive static/dry-run check before execution and does not inspect live runtime execution plans; integrating historical cost feedback from `INFORMATION_SCHEMA.JOBS` is on the roadmap.
+- **Pre-Execution Only (`INFORMATION_SCHEMA.JOBS` Roadmap):** `bqguard` is a preventive static/dry-run check before execution and does not inspect live runtime execution plans; integrating historical cost feedback from `INFORMATION_SCHEMA.JOBS` / `system.billing` is on the roadmap.
 - **Databricks `sync-sql` Sizes:** Unity Catalog `information_schema.tables` does not expose table byte sizes directly (pair with `DESCRIBE DETAIL <table>`).
-- **Dry-Run Estimation Scope:** Live byte/USD cost estimation (`--dry-run` / `BQ008`) is BigQuery-only; Snowflake/Databricks billing depends on warehouse uptime/DBUs rather than bytes scanned alone.
+- **Dry-Run Estimation Scope:** Live byte/USD cost estimation (`--dry-run` / `BQ008`) is BigQuery-only; Snowflake supports micro-partition pruning checks via `bqguard explain-snowflake`.
 
 ---
 
