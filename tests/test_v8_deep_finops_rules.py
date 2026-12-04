@@ -205,3 +205,97 @@ tables:
     )
     assert res.exit_code == 1
     assert "PR Budget Gate Failed:" in res.output
+
+
+def test_v8_adversarial_edge_cases_and_sarif_15_rules() -> None:
+    import json
+    from bqguard.reporters.sarif import render_sarif
+
+    runner = CliRunner()
+    v = runner.invoke(main, ["--version"])
+    assert v.exit_code == 0 and "0.8.0" in v.output
+
+    r_rules = runner.invoke(main, ["rules"])
+    for i in range(1, 16):
+        assert f"BQ{i:03d}" in r_rules.output
+
+    eng = AnalysisEngine(config=BQGuardConfig(), catalog=_catalog())
+
+    # BQ012 skips SELECT DISTINCT * on tiny lookup table
+    r_small_dist = eng.analyze_target(
+        QueryTarget(source_path="small.sql", sql="SELECT DISTINCT * FROM `prod.analytics.dim_countries`")
+    )
+    assert not any(f.rule_id == "BQ012" for f in r_small_dist.findings)
+
+    # BQ013 catches LOWER() wrapped JOIN key & skips unclustered JOIN against small lookup table
+    r_lower = eng.analyze_target(
+        QueryTarget(
+            source_path="lower.sql",
+            sql=(
+                "SELECT e.user_id FROM `prod.analytics.user_events` e "
+                "JOIN `prod.analytics.orders` o ON LOWER(e.email) = o.email "
+                "WHERE e.event_timestamp >= TIMESTAMP('2026-12-01') AND o.order_date >= DATE('2026-12-01')"
+            ),
+        )
+    )
+    assert any(f.rule_id == "BQ013" and "LOWER" in f.message for f in r_lower.findings)
+
+    r_small_join = eng.analyze_target(
+        QueryTarget(
+            source_path="sjoin.sql",
+            sql=(
+                "SELECT e.user_id FROM `prod.analytics.user_events` e "
+                "JOIN `prod.analytics.dim_countries` d ON e.country = d.code "
+                "WHERE e.event_timestamp >= TIMESTAMP('2026-12-01')"
+            ),
+        )
+    )
+    assert not any(f.rule_id == "BQ013" for f in r_small_join.findings)
+
+    # BQ014 skips repeated subquery on tiny lookup table
+    r_sub_small = eng.analyze_target(
+        QueryTarget(
+            source_path="ssub.sql",
+            sql=(
+                "SELECT a.code FROM (SELECT code FROM `prod.analytics.dim_countries`) a "
+                "JOIN (SELECT code FROM `prod.analytics.dim_countries`) b ON a.code = b.code"
+            ),
+        )
+    )
+    assert not any(f.rule_id == "BQ014" for f in r_sub_small.findings)
+
+    # BQ015 ignores full_refresh=false and catches full_refresh = True (spaces + mixed case)
+    r_fr_false = eng.analyze_target(
+        QueryTarget(
+            source_path="m.sql",
+            model_name="m",
+            source_type="dbt",
+            dbt_materialized="incremental",
+            sql="SELECT 1",
+            raw_code="{{ config(materialized='incremental', full_refresh=false) }} {% if is_incremental() %} {% endif %}",
+        )
+    )
+    assert not any(f.rule_id == "BQ015" for f in r_fr_false.findings)
+
+    r_fr_true = eng.analyze_target(
+        QueryTarget(
+            source_path="m.sql",
+            model_name="m",
+            source_type="dbt",
+            dbt_materialized="incremental",
+            sql="SELECT 1",
+            raw_code="{{ config(materialized='incremental', full_refresh = True) }} {% if is_incremental() %} {% endif %}",
+        )
+    )
+    assert any(f.rule_id == "BQ015" for f in r_fr_true.findings)
+
+    # SARIF 2.1.0 includes all 15 rule specs
+    sarif_obj = json.loads(
+        render_sarif(
+            eng.analyze_many(
+                [QueryTarget(source_path="a.sql", sql="SELECT * FROM `prod.analytics.user_events`")]
+            )
+        )
+    )
+    assert len(sarif_obj["runs"][0]["tool"]["driver"]["rules"]) == 15
+

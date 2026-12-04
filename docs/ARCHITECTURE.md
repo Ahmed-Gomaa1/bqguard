@@ -1,4 +1,4 @@
-# bqguard Architecture (v0.6.0)
+# bqguard Architecture (v0.8.0)
 
 `bqguard` is structured around a thin interface layer (CLI + local Web UI + Pyodide browser playground), a shared application service layer, pluggable input loaders, a warehouse adapter layer, a `sqlglot`-powered AST analysis and surgical auto-fix engine, line-independent baseline fingerprinting, and a single rule-specification registry.
 
@@ -13,8 +13,8 @@ flowchart LR
     SVC --> ENGINE["Engine: parser / runner / fixer + patching"]
     SVC --> BASELINE["Baseline Fingerprinting (baseline.py)"]
 
-    ENGINE --> RULES["Rules: specs / helpers (scope lineage) / builtin (BQ001-BQ011)"]
-    ENGINE --> ADAPTERS["Warehouse Adapters: BigQuery / Snowflake (EXPLAIN) / Databricks"]
+    ENGINE --> RULES["Rules: specs / helpers (scope lineage) / builtin (BQ001-BQ015)"]
+    ENGINE --> ADAPTERS["Warehouse Adapters: BigQuery / Snowflake (EXPLAIN) / Databricks (Delta)"]
     ENGINE --> EST["Estimators: bigquery_dryrun"]
 
     SVC --> REP["Reporters: terminal / markdown (+ GitHub suggestions) / json / sarif"]
@@ -28,16 +28,17 @@ flowchart LR
   - `base.py`: `WarehouseAdapter` ABC and `ExplainPruningReport` model.
   - `bigquery.py`: `BigQueryAdapter` (`UNNEST`, `$6.25/TB` default, live dry-run support).
   - `snowflake.py`: `SnowflakeAdapter` (`LATERAL FLATTEN`, `parse_snowflake_explain` for `EXPLAIN USING JSON`/`TEXT` micro-partition pruning).
-  - `databricks.py`: `DatabricksAdapter` (`LATERAL VIEW EXPLODE`, Unity Catalog metadata sync SQL).
+  - `databricks.py`: `DatabricksAdapter` (`LATERAL VIEW EXPLODE`, `parse_databricks_describe_detail` for Delta Lake small files & Liquid Clustering health, Unity Catalog metadata sync SQL).
 - **`loaders/`**:
   - `sql_loader.py`: Recursive `.sql` discovery and uncompiled Jinja detection.
   - `dbt_loader.py`: Reads `target/manifest.json` (compiled SQL, raw code, materialization) and `target/catalog.json`.
-  - `git_loader.py`: Resolves modified `.sql` files in the working tree or vs `--base-ref`, and fetches base-branch file snapshots via `get_file_at_ref` for PR Cost Diffs.
+  - `git_loader.py`: Resolves modified `.sql` files in the working tree or vs `--base-ref`, and fetches base-branch file snapshots via `get_file_at_ref` for PR Cost Diffs and PR Monthly Budget Gate enforcement.
+  - `jobs_loader.py`: Loads offline CSV/JSON spend exports from `INFORMATION_SCHEMA.JOBS` / `system.billing` to rank findings by real historical cost.
   - `metadata_loader.py`: Parses YAML/JSON metadata snapshots (including `partition_data_type`, `columns`, `column_sizes_gb`, and `generated_at` TTL) and generates read-only `INFORMATION_SCHEMA` sync queries.
 - **`rules/`**:
-  - `specs.py`: Single source of truth (`RULE_SPECS`, `SPECS_BY_ID`) for rule IDs, names, descriptions, default severities, and auto-fix capabilities (`BQ001`–`BQ011`).
+  - `specs.py`: Single source of truth (`RULE_SPECS`, `SPECS_BY_ID`) for rule IDs, names, descriptions, default severities, and auto-fix capabilities (`BQ001`–`BQ015`).
   - `helpers.py`: Shared AST helpers including `sqlglot.optimizer.scope`-based per-table-instance WHERE lineage (`collect_filtered_table_node_columns`), column classification, and exact token line resolution.
-  - `builtin.py`: High-signal cost, pruning, and dbt rules (`BQ001`–`BQ007`, `BQ009`–`BQ011`).
+  - `builtin.py`: High-signal cost, pruning, join, subquery, and dbt rules (`BQ001`–`BQ007`, `BQ009`–`BQ015`).
 - **`engine/`**:
   - `parser.py`: Dialect-aware `sqlglot` parsing, CTE/alias resolution, and `-- bqguard: ignore=... -- reason: ...` directive extraction.
   - `runner.py`: Executes enabled AST rules, tracks inline ignore audit counts, attaches adapter-driven before/after USD cost estimates, precomputes surgical fix suggestions for PRs, and evaluates optional BigQuery Dry Run thresholds (`BQ008`).
