@@ -74,11 +74,12 @@
     button.fix { background: var(--green); color: #0b1120; border-color: var(--green); }
     .grid {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
       gap: 16px;
       padding: 16px 24px;
     }
-    @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+    .grid > *, .card { min-width: 0; }
+    @media (max-width: 960px) { .grid { grid-template-columns: minmax(0, 1fr); } }
     .card {
       background: var(--panel);
       border: 1px solid var(--border);
@@ -138,11 +139,56 @@
       margin: 0;
       padding: 14px;
       background: #090e1a;
+      max-width: 100%;
       overflow-x: auto;
       font-size: 0.82rem;
       line-height: 1.45;
       color: #d1d5db;
     }
+    .tab-btns { display: flex; gap: 6px; align-items: center; }
+    .tab-btn {
+      font-size: 0.72rem;
+      padding: 4px 9px;
+      border-radius: 6px;
+      background: #0f172a;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      text-transform: none;
+      letter-spacing: 0;
+    }
+    .tab-btn.active { background: rgba(56, 189, 248, 0.18); color: var(--accent); border-color: var(--accent); }
+    .md-preview {
+      padding: 14px;
+      background: #090e1a;
+      font-size: 0.84rem;
+      line-height: 1.5;
+      overflow-x: auto;
+    }
+    .md-preview h2, .md-preview h3 { margin: 8px 0 6px; color: #f8fafc; }
+    .md-preview h2 { font-size: 1rem; }
+    .md-preview h3 { font-size: 0.9rem; }
+    .md-preview p { margin: 4px 0; }
+    .md-preview code {
+      background: #1e293b;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.78rem;
+      color: #7dd3fc;
+    }
+    .md-preview table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 10px 0;
+      font-size: 0.8rem;
+    }
+    .md-preview th, .md-preview td {
+      border: 1px solid var(--border);
+      padding: 6px 8px;
+      text-align: left;
+      vertical-align: top;
+    }
+    .md-preview th { background: #0f172a; color: var(--muted); }
     a { color: var(--accent); text-decoration: none; }
     .footer-note { padding: 0 24px 20px; color: var(--muted); font-size: 0.8rem; }
   </style>
@@ -208,8 +254,16 @@
       </div>
 
       <div class="card">
-        <div class="card-header"><span>Surgical Auto-Fix Diff / PR Markdown</span></div>
-        <pre id="diffOutput">Click "Analyze SQL" or "Surgical Auto-Fix" once the runtime is ready.</pre>
+        <div class="card-header">
+          <span>PR Comment &amp; Surgical Diff</span>
+          <div class="tab-btns">
+            <button id="tabPreview" class="tab-btn active" type="button">PR Preview</button>
+            <button id="tabRaw" class="tab-btn" type="button">Raw Markdown / Diff</button>
+            <button id="copyMdBtn" class="tab-btn" type="button">Copy</button>
+          </div>
+        </div>
+        <div id="mdPreview" class="md-preview">Click "Analyze SQL" or "Surgical Auto-Fix" once the runtime is ready.</div>
+        <pre id="diffOutput" style="display:none;">Click "Analyze SQL" or "Surgical Auto-Fix" once the runtime is ready.</pre>
       </div>
     </div>
   </div>
@@ -399,7 +453,84 @@ def bqg_fix(sql, meta_yaml, dialect):
       return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
 
-    function runAnalyze() {
+    const mdPreview = document.getElementById("mdPreview");
+    const tabPreview = document.getElementById("tabPreview");
+    const tabRaw = document.getElementById("tabRaw");
+    const copyMdBtn = document.getElementById("copyMdBtn");
+
+    function setTab(mode) {
+      const showPreview = mode === "preview";
+      mdPreview.style.display = showPreview ? "block" : "none";
+      diffOutput.style.display = showPreview ? "none" : "block";
+      tabPreview.classList.toggle("active", showPreview);
+      tabRaw.classList.toggle("active", !showPreview);
+    }
+    tabPreview.addEventListener("click", () => setTab("preview"));
+    tabRaw.addEventListener("click", () => setTab("raw"));
+    copyMdBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(diffOutput.textContent || "");
+        copyMdBtn.textContent = "Copied!";
+        setTimeout(() => { copyMdBtn.textContent = "Copy"; }, 1200);
+      } catch (_) {}
+    });
+
+    function renderInlineMd(raw) {
+      let s = escapeHtml(raw);
+      s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+      s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+      s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+      return s;
+    }
+
+    function renderSimpleMarkdown(md) {
+      const lines = md.split("\n");
+      const out = [];
+      let inTable = false;
+      let inCode = false;
+      let codeBuf = [];
+
+      function closeTable() {
+        if (inTable) { out.push("</tbody></table>"); inTable = false; }
+      }
+
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (line.trim().startsWith("<!--") || line.trim().startsWith("<details>") || line.trim().startsWith("</details>")) continue;
+        if (line.trim().startsWith("<summary>")) {
+          closeTable();
+          out.push(`<p><strong>${escapeHtml(line.replace(/<\/?summary>/g, ""))}</strong></p>`);
+          continue;
+        }
+        if (line.trim().startsWith("```")) {
+          closeTable();
+          if (!inCode) { inCode = true; codeBuf = []; }
+          else { out.push(`<pre>${escapeHtml(codeBuf.join("\n"))}</pre>`); inCode = false; }
+          continue;
+        }
+        if (inCode) { codeBuf.push(line); continue; }
+
+        if (line.trim().startsWith("|")) {
+          const cells = line.trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim());
+          if (cells.every(c => /^:?-{2,}:?$/.test(c))) continue;
+          if (!inTable) {
+            out.push("<table><thead><tr>" + cells.map(c => `<th>${renderInlineMd(c)}</th>`).join("") + "</tr></thead><tbody>");
+            inTable = true;
+          } else {
+            out.push("<tr>" + cells.map(c => `<td>${renderInlineMd(c)}</td>`).join("") + "</tr>");
+          }
+          continue;
+        }
+        closeTable();
+        if (line.startsWith("## ")) out.push(`<h2>${renderInlineMd(line.slice(3))}</h2>`);
+        else if (line.startsWith("### ")) out.push(`<h3>${renderInlineMd(line.slice(4))}</h3>`);
+        else if (line.trim()) out.push(`<p>${renderInlineMd(line)}</p>`);
+      }
+      closeTable();
+      return out.join("");
+    }
+
+    function runAnalyze(keepRawTab = false) {
       pyodide.globals.set("_sql", sqlInput.value);
       pyodide.globals.set("_meta", metaInput.value);
       pyodide.globals.set("_dialect", dialectSelect.value);
@@ -431,7 +562,10 @@ def bqg_fix(sql, meta_yaml, dialect):
           </div>
         `).join("");
       }
-      diffOutput.textContent = data.markdown;
+      mdPreview.innerHTML = renderSimpleMarkdown(data.markdown);
+      if (!keepRawTab) {
+        diffOutput.textContent = data.markdown;
+      }
     }
 
     function runFix() {
@@ -443,13 +577,15 @@ def bqg_fix(sql, meta_yaml, dialect):
       if (data.changed) {
         sqlInput.value = data.fixed_sql;
         diffOutput.textContent = `Strategy: ${data.strategy}\nChanges:\n- ${data.changes.join("\n- ")}\n\n${data.diff}`;
-        runAnalyze();
+        setTab("raw");
+        runAnalyze(true);
       } else {
         diffOutput.textContent = "No auto-fixable BQ003 or BQ005 issues found.";
+        setTab("raw");
       }
     }
 
-    analyzeBtn.addEventListener("click", runAnalyze);
+    analyzeBtn.addEventListener("click", () => { setTab("preview"); runAnalyze(); });
     fixBtn.addEventListener("click", runFix);
     initRuntime();
   </script>
