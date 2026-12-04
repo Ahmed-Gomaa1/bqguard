@@ -1,23 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="bqguard logo">
   <defs>
-    <linearGradient id="shieldGrad" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#0ea5e9"/>
-      <stop offset="55%" stop-color="#2563eb"/>
-      <stop offset="100%" stop-color="#4f46e5"/>
+    <linearGradient id="bgSq" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e1b4b"/>
     </linearGradient>
-    <linearGradient id="sparkGrad" x1="36" y1="36" x2="58" y2="58" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#34d399"/>
-      <stop offset="100%" stop-color="#059669"/>
+    <linearGradient id="pruneBar" x1="16" y1="30" x2="48" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#34d399"/>
     </linearGradient>
   </defs>
-  <!-- Shield Body -->
-  <path d="M32 4L54 12.5V30.5C54 44.6 44.6 55.6 32 60C19.4 55.6 10 44.6 10 30.5V12.5L32 4Z" fill="url(#shieldGrad)"/>
-  <path d="M32 6.8L51.2 14.3V30.4C51.2 42.9 43 52.6 32 56.8C21 52.6 12.8 42.9 12.8 30.4V14.3L32 6.8Z" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1.5"/>
-  <!-- Columnar / Partition Stack Icon -->
-  <ellipse cx="32" cy="21" rx="12" ry="4.2" fill="#ffffff" fill-opacity="0.95"/>
-  <path d="M20 26.8C20 29.1 25.4 31 32 31C38.6 31 44 29.1 44 26.8V31.2C44 33.5 38.6 35.4 32 35.4C25.4 35.4 20 33.5 20 31.2V26.8Z" fill="#ffffff" fill-opacity="0.82"/>
-  <path d="M20 35.6C20 37.9 25.4 39.8 32 39.8C38.6 39.8 44 37.9 44 35.6V40C44 42.3 38.6 44.2 32 44.2C25.4 44.2 20 42.3 20 40V35.6Z" fill="#ffffff" fill-opacity="0.65"/>
-  <!-- Cost-Guard Emerald Check Badge -->
-  <circle cx="47" cy="47" r="12" fill="url(#sparkGrad)" stroke="#ffffff" stroke-width="2.5"/>
-  <path d="M41.8 47.2L45.3 50.7L52.4 43.4" fill="none" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Crisp Rounded Squircle Canvas -->
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bgSq)" stroke="#334155" stroke-width="2"/>
+  <!-- Left & Right Guardrail Brackets -->
+  <path d="M16 17H13C11.3 17 10 18.3 10 20V44C10 45.7 11.3 47 13 47H16" fill="none" stroke="#38bdf8" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M48 17H51C52.7 17 54 18.3 54 20V44C54 45.7 52.7 47 51 47H48" fill="none" stroke="#34d399" stroke-width="2.6" stroke-linecap="round"/>
+  <!-- Partition Pruning Bars: 2 pruned (dimmed) + 1 active pruned slice (glowing) -->
+  <rect x="20" y="18" width="24" height="6" rx="3" fill="#94a3b8" fill-opacity="0.26"/>
+  <rect x="20" y="29" width="24" height="6.5" rx="3.25" fill="url(#pruneBar)"/>
+  <rect x="20" y="40" width="24" height="6" rx="3" fill="#94a3b8" fill-opacity="0.26"/>
+  <!-- Subtle Cost-Cut Slash Accent on Pruned Top Bar -->
+  <circle cx="40.5" cy="32.25" r="2" fill="#0f172a"/>
 </svg>
