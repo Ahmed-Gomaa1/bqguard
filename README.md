@@ -285,19 +285,21 @@ SELECT event_id FROM table_b
 
 ## Built-in Rules
 
+See the full [Rules Reference](docs/rules/README.md) for bad/good SQL examples, false-positive safeguards, and suppression guides for every rule.
+
 | Rule | Name | Default | Auto-Fix | Description & False-Positive Safeguards |
 | :--- | :--- | :---: | :---: | :--- |
-| **`BQ001`** | `no-select-star` | `error` | — | Flags `SELECT *` on large columnar tables. Ignores `COUNT(*)`, skips tables `< min_table_size_gb`, and downgrades to `warning` when table size is unknown. |
-| **`BQ002`** | `missing-partition-filter` | `error` | — | Flags queries reading large partitioned tables without a `WHERE` filter on the partition column (ignores `JOIN ON`-only references). |
-| **`BQ003`** | `non-sargable-predicate` | `error` | **Yes** | Flags functions, casts, or math wrapping partition/cluster columns (e.g., `EXTRACT(YEAR FROM ts) = 2026`, `DATE(ts) = '...'`, `TO_DATE(...)`). Auto-fix is type-aware and skips timezone-shifted calls. |
-| **`BQ004`** | `cross-join-risk` | `error` | — | Flags unconditioned `CROSS JOIN` / comma joins. Explicitly allows `UNNEST` (BigQuery), `LATERAL FLATTEN` (Snowflake), and `LATERAL VIEW` (Databricks), and skips tiny broadcast tables (`< 10 MB`). |
-| **`BQ005`** | `order-by-without-limit-in-cte` | `warning` | **Yes** | Flags wasted `ORDER BY` without `LIMIT` inside CTEs or subqueries (does not touch window `OVER (... ORDER BY ...)` or `ARRAY_AGG`). |
-| **`BQ006`** | `union-distinct-cost` | `warning` | — | Flags `UNION DISTINCT` (BigQuery) / `UNION` (Snowflake, Databricks) where `UNION ALL` avoids expensive distributed deduplication. |
-| **`BQ007`** | `leading-wildcard-like` | `warning` | — | Flags leading wildcard `LIKE '%...'` patterns on clustered or large (`>= 100 GB`) table columns. |
-| **`BQ008`** | `cost-threshold-exceeded` | `error` | — | Flags queries whose free BigQuery Dry Run estimate exceeds `max_cost_usd`, `max_gb_scanned`, or `warn_cost_usd`. |
-| **`BQ009`** | `limit-does-not-reduce-scan` | `warning` | — | Warns when `LIMIT` is used on a large table without a `WHERE` filter (`LIMIT` does not reduce bytes billed in BigQuery). |
-| **`BQ010`** | `dbt-incremental-missing-guard` | `error` | — | Flags `dbt` models configured as `materialized='incremental'` that omit an `is_incremental()` guard. |
-| **`BQ011`** | `repeated-cte-scan` | `warning` | — | Warns when a CTE reading a large table is referenced multiple times (BigQuery may re-evaluate it per reference). |
+| [**`BQ001`**](docs/rules/BQ001.md) | `no-select-star` | `error` | — | Flags `SELECT *` on large columnar tables. Ignores `COUNT(*)`, skips tables `< min_table_size_gb`, and downgrades to `warning` when table size is unknown. |
+| [**`BQ002`**](docs/rules/BQ002.md) | `missing-partition-filter` | `error` | — | Flags queries reading large partitioned tables without a `WHERE` filter on the partition column (scope-based CTE lineage, per-instance `UNION ALL` / self-join checks, ignores `JOIN ON`-only references). |
+| [**`BQ003`**](docs/rules/BQ003.md) | `non-sargable-predicate` | `error` | **Yes** | Flags functions, casts, or math wrapping partition/cluster columns (e.g., `EXTRACT(YEAR FROM ts) = 2026`, `DATE(ts) = '...'`, `TO_DATE(...)`). Auto-fix is type-aware and skips timezone-shifted calls. |
+| [**`BQ004`**](docs/rules/BQ004.md) | `cross-join-risk` | `error` | — | Flags unconditioned `CROSS JOIN` / comma joins. Explicitly allows `UNNEST` (BigQuery), `LATERAL FLATTEN` (Snowflake), and `LATERAL VIEW` (Databricks), and skips tiny broadcast tables (`< 10 MB`). |
+| [**`BQ005`**](docs/rules/BQ005.md) | `order-by-without-limit-in-cte` | `warning` | **Yes** | Flags wasted `ORDER BY` without `LIMIT` inside CTEs or subqueries (does not touch window `OVER (... ORDER BY ...)` or `ARRAY_AGG`). |
+| [**`BQ006`**](docs/rules/BQ006.md) | `union-distinct-cost` | `warning` | — | Flags `UNION DISTINCT` (BigQuery) / `UNION` (Snowflake, Databricks) where `UNION ALL` avoids expensive distributed deduplication. |
+| [**`BQ007`**](docs/rules/BQ007.md) | `leading-wildcard-like` | `warning` | — | Flags leading wildcard `LIKE '%...'` patterns on clustered or large (`>= 100 GB`) table columns. |
+| [**`BQ008`**](docs/rules/BQ008.md) | `cost-threshold-exceeded` | `error` | — | Flags queries whose free BigQuery Dry Run estimate exceeds `max_cost_usd`, `max_gb_scanned`, or `warn_cost_usd`. |
+| [**`BQ009`**](docs/rules/BQ009.md) | `limit-does-not-reduce-scan` | `warning` | — | Warns when `LIMIT` is used on a large table without a `WHERE` filter (`LIMIT` does not reduce bytes billed in BigQuery). |
+| [**`BQ010`**](docs/rules/BQ010.md) | `dbt-incremental-missing-guard` | `error` | — | Flags `dbt` models configured as `materialized='incremental'` that omit an `is_incremental()` guard. |
+| [**`BQ011`**](docs/rules/BQ011.md) | `repeated-cte-scan` | `warning` | — | Warns when a CTE reading a large table is referenced multiple times (BigQuery may re-evaluate it per reference). |
 
 ---
 
@@ -307,7 +309,7 @@ SELECT event_id FROM table_b
 
 | Capability | BigQuery | Snowflake | Databricks SQL |
 | :--- | :---: | :---: | :---: |
-| Static AST rules (`BQ001`–`BQ007`) | Full | Full | Full |
+| Static AST rules (`BQ001`–`BQ011`, excl. `BQ008`) | Full | Full | Full |
 | Idiomatic array/table expansion allowed | `UNNEST` | `LATERAL FLATTEN` | `LATERAL VIEW EXPLODE` |
 | Surgical Auto-Fix (`BQ003`, `BQ005`) | Full | Full (`TO_DATE`, `YEAR`) | Full (`YEAR`, `DATE`) |
 | Offline Metadata Snapshot + Freshness TTL | Full | Full | Full |
@@ -361,7 +363,7 @@ Add to your repository's `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/Ahmed-Gomaa1/bqguard
-    rev: v0.4.0
+    rev: v0.5.0
     hooks:
       - id: bqguard
         args: ["--metadata", "metadata.yaml"]
@@ -403,7 +405,7 @@ bqguard ui --port 8765
 ## Development & Testing
 
 ```bash
-# Run the full test suite (40 tests covering AST rules, surgical patching, dbt, git, baseline, SARIF, and Web UI)
+# Run the full test suite (59 tests covering AST rules, surgical patching, dbt, git, baseline, SARIF, Golden Corpus, and Web UI)
 pytest -v
 ```
 
