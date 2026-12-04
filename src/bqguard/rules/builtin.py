@@ -812,6 +812,310 @@ class RepeatedCteScanRule(BaseRule):
         return findings
 
 
+_JOIN_WRAP_TYPES = (
+    exp.Cast,
+    exp.TryCast,
+    exp.Lower,
+    exp.Upper,
+    exp.Trim,
+    exp.Substring,
+    exp.Coalesce,
+)
+
+_DBT_FULL_REFRESH_RE = re.compile(
+    r"\{\{\s*config\s*\([^}]*\bfull_refresh\s*=\s*true\b[^}]*\)\s*\}\}",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+class UnnecessarySelectDistinctRule(BaseRule):
+    """BQ012: Flag redundant SELECT DISTINCT with GROUP BY or expensive SELECT DISTINCT *."""
+
+    spec = SPECS_BY_ID["BQ012"]
+
+    def check(self, ctx: RuleContext) -> list[Finding]:
+        findings: list[Finding] = []
+        cte_names = get_cte_names(ctx.expression)
+        min_gb = ctx.config.min_table_size_gb
+
+        for select in ctx.expression.find_all(exp.Select):
+            if select.args.get("distinct") is None:
+                continue
+
+            _alias_map, physical_tables = get_select_table_aliases(select, cte_names)
+            known_metas = [m for t in physical_tables if (m := ctx.catalog.lookup(t)) is not None]
+            large_metas = [m for m in known_metas if m.size_gb >= min_gb]
+            biggest = max(large_metas, key=lambda m: m.size_gb) if large_metas else None
+            tbl_label = biggest.name if biggest else (physical_tables[0] if physical_tables else None)
+
+            has_group_by = select.args.get("group") is not None
+            has_star = any(
+                isinstance(p, exp.Star) or (isinstance(p, exp.Column) and isinstance(p.this, exp.Star))
+                for p in select.expressions
+            )
+
+            line = node_line(select.args.get("distinct")) or node_line(select) or ctx.parsed.find_line(
+                "select distinct", fallback_keywords=("distinct",)
+            )
+
+            if has_group_by:
+                findings.append(
+                    ctx.make_finding(
+                        self.rule_id,
+                        self.rule_name,
+                        message=(
+                            "`SELECT DISTINCT` is redundant when combined with `GROUP BY` — "
+                            "`GROUP BY` already returns unique rows per group, so `DISTINCT` adds an extra shuffle."
+                        ),
+                        suggestion="Remove `DISTINCT` and rely on `GROUP BY` alone.",
+                        line=line,
+                        table=tbl_label,
+                        snippet="SELECT DISTINCT ... GROUP BY",
+                    )
+                )
+            elif has_star:
+                if known_metas and not large_metas:
+                    continue
+                size_note = f" ({_format_size(biggest.size_gb)})" if biggest else ""
+                findings.append(
+                    ctx.make_finding(
+                        self.rule_id,
+                        self.rule_name,
+                        message=(
+                            f"`SELECT DISTINCT *` deduplicates across every column of "
+                            f"`{tbl_label or 'table'}`{size_note}, causing a massive distributed hash shuffle."
+                        ),
+                        suggestion=(
+                            "Select only the required columns and deduplicate by primary key "
+                            "(e.g., `QUALIFY ROW_NUMBER() OVER (PARTITION BY id ORDER BY updated_at DESC) = 1`)."
+                        ),
+                        line=line,
+                        table=tbl_label,
+                        snippet="SELECT DISTINCT *",
+                    )
+                )
+
+        return findings
+
+
+class UnclusteredOrMismatchedJoinRule(BaseRule):
+    """BQ013: Flag type-cast/wrapped JOIN keys or large-table JOINs bypassing cluster columns."""
+
+    spec = SPECS_BY_ID["BQ013"]
+
+    def check(self, ctx: RuleContext) -> list[Finding]:
+        findings: list[Finding] = []
+        cte_names = get_cte_names(ctx.expression)
+        min_gb = ctx.config.min_table_size_gb
+        dialect = ctx.config.dialect
+
+        for select in ctx.expression.find_all(exp.Select):
+            joins = select.args.get("joins") or []
+            if not joins:
+                continue
+            alias_map, physical_tables = get_select_table_aliases(select, cte_names)
+            seen_wrapped: set[str] = set()
+
+            for join in joins:
+                on_clause = join.args.get("on")
+                if on_clause is None:
+                    continue
+
+                # 1. Detect CAST / SAFE_CAST / LOWER / UPPER / TRIM wrapping JOIN keys
+                for eq in on_clause.find_all(exp.EQ):
+                    for side in (eq.this, eq.expression):
+                        if not isinstance(side, _JOIN_WRAP_TYPES):
+                            continue
+                        cols = list(side.find_all(exp.Column))
+                        if len(cols) != 1:
+                            continue
+                        col = cols[0]
+                        resolved_tbl = resolve_column_table(col, alias_map, physical_tables)
+                        meta = ctx.catalog.lookup(resolved_tbl) if resolved_tbl else None
+                        if meta is not None and meta.size_gb < min_gb:
+                            continue
+                        key_sig = f"{resolved_tbl}:{col.name.lower()}"
+                        if key_sig in seen_wrapped:
+                            continue
+                        seen_wrapped.add(key_sig)
+
+                        side_sql = side.sql(dialect=dialect)
+                        line = node_line(side) or node_line(on_clause) or ctx.parsed.find_line(
+                            side_sql, fallback_keywords=(col.name, "on")
+                        )
+                        findings.append(
+                            ctx.make_finding(
+                                self.rule_id,
+                                self.rule_name,
+                                message=(
+                                    f"JOIN key `{col.sql(dialect=dialect)}` is wrapped in `{side_sql}`, "
+                                    f"forcing per-row conversion and preventing clustered/hash-join optimizations."
+                                ),
+                                suggestion=(
+                                    "Align join key data types upstream (in staging/dbt models) so both sides "
+                                    "join directly without `CAST`, `LOWER`, or string transforms."
+                                ),
+                                line=line,
+                                table=meta.name if meta else resolved_tbl,
+                                column=col.name,
+                                snippet=eq.sql(dialect=dialect),
+                            )
+                        )
+
+                # 2. Detect large joined table with declared cluster_columns where JOIN ON ignores them
+                join_tbl = join.this
+                if not isinstance(join_tbl, exp.Table):
+                    continue
+                fqn = table_full_name(join_tbl)
+                if not fqn or fqn in cte_names:
+                    continue
+                meta = ctx.catalog.lookup(fqn)
+                if meta is None or meta.size_gb < min_gb or not meta.normalized_cluster_columns:
+                    continue
+
+                # Check if at least one other large table is in this SELECT
+                other_large = any(
+                    (m := ctx.catalog.lookup(t)) is not None
+                    and m.normalized_name != meta.normalized_name
+                    and m.size_gb >= min_gb
+                    for t in physical_tables
+                )
+                if not other_large:
+                    continue
+
+                join_cols_for_tbl: set[str] = set()
+                for col in on_clause.find_all(exp.Column):
+                    resolved = resolve_column_table(col, alias_map, physical_tables)
+                    if resolved and (resolved == fqn or (ctx.catalog.lookup(resolved) == meta)):
+                        join_cols_for_tbl.add(col.name.lower())
+
+                allowed_keys = set(meta.normalized_cluster_columns)
+                if meta.normalized_partition_column:
+                    allowed_keys.add(meta.normalized_partition_column)
+
+                if join_cols_for_tbl and not (join_cols_for_tbl & allowed_keys):
+                    line = node_line(on_clause) or node_line(join_tbl) or ctx.parsed.find_line(
+                        meta.name, fallback_keywords=("join", "on")
+                    )
+                    cluster_list = ", ".join(f"`{c}`" for c in meta.cluster_columns)
+                    used_list = ", ".join(f"`{c}`" for c in sorted(join_cols_for_tbl))
+                    findings.append(
+                        ctx.make_finding(
+                            self.rule_id,
+                            self.rule_name,
+                            message=(
+                                f"JOIN on large table `{meta.name}` ({_format_size(meta.size_gb)}) uses unclustered "
+                                f"column(s) {used_list}, bypassing its cluster keys ({cluster_list})."
+                            ),
+                            suggestion=(
+                                f"Include a cluster key ({cluster_list}) in the JOIN condition if semantically valid, "
+                                f"or re-cluster `{meta.name}` on the primary join key."
+                            ),
+                            line=line,
+                            table=meta.name,
+                            column=sorted(join_cols_for_tbl)[0],
+                            snippet=on_clause.sql(dialect=dialect),
+                        )
+                    )
+
+        return findings
+
+
+class RepeatedSubqueryScanRule(BaseRule):
+    """BQ014: Flag identical subqueries reading large tables duplicated 2+ times."""
+
+    spec = SPECS_BY_ID["BQ014"]
+
+    def check(self, ctx: RuleContext) -> list[Finding]:
+        cte_names = get_cte_names(ctx.expression)
+        min_gb = ctx.config.min_table_size_gb
+        dialect = ctx.config.dialect
+
+        grouped: dict[str, list[exp.Subquery]] = {}
+        for subq in ctx.expression.find_all(exp.Subquery):
+            inner = subq.this
+            if inner is None:
+                continue
+            norm_sql = inner.sql(dialect=dialect, comments=False).strip().lower()
+            if not norm_sql:
+                continue
+            grouped.setdefault(norm_sql, []).append(subq)
+
+        findings: list[Finding] = []
+        for _norm_sql, nodes in grouped.items():
+            if len(nodes) < 2:
+                continue
+
+            # Check if subquery reads at least one large physical table
+            sample = nodes[0]
+            large_metas: list[TableMetadata] = []
+            for tbl in sample.find_all(exp.Table):
+                fqn = table_full_name(tbl)
+                if not fqn or fqn in cte_names:
+                    continue
+                meta = ctx.catalog.lookup(fqn)
+                if meta is not None and meta.size_gb >= min_gb:
+                    large_metas.append(meta)
+
+            if not large_metas:
+                continue
+
+            biggest = max(large_metas, key=lambda m: m.size_gb)
+            line = node_line(nodes[1]) or node_line(nodes[0]) or 1
+            findings.append(
+                ctx.make_finding(
+                    self.rule_id,
+                    self.rule_name,
+                    message=(
+                        f"Identical subquery reading `{biggest.name}` ({_format_size(biggest.size_gb)}) "
+                        f"is duplicated {len(nodes)} times, risking redundant scans and higher maintenance cost."
+                    ),
+                    suggestion=(
+                        "Hoist the repeated subquery into a single CTE or `CREATE TEMP TABLE` / "
+                        "dbt staging model so it is defined and materialized once."
+                    ),
+                    line=line,
+                    table=biggest.name,
+                    snippet=f"Repeated subquery ({len(nodes)}x)",
+                )
+            )
+
+        return findings
+
+
+class DbtHardcodedFullRefreshRule(BaseRule):
+    """BQ015: Flag dbt models that hardcode full_refresh=true in config(...)."""
+
+    spec = SPECS_BY_ID["BQ015"]
+
+    def check(self, ctx: RuleContext) -> list[Finding]:
+        if ctx.target.source_type != "dbt" or not ctx.target.raw_code:
+            return []
+
+        m = _DBT_FULL_REFRESH_RE.search(ctx.target.raw_code)
+        if not m:
+            return []
+
+        line = ctx.target.raw_code[: m.start()].count("\n") + 1
+        model_label = ctx.target.model_name or ctx.target.source_path
+        return [
+            ctx.make_finding(
+                self.rule_id,
+                self.rule_name,
+                message=(
+                    f"dbt model `{model_label}` hardcodes `full_refresh=true` in `config(...)`, "
+                    f"forcing a full table rebuild on every scheduled run."
+                ),
+                suggestion=(
+                    "Remove `full_refresh=true` from model config and pass `--full-refresh` on the CLI "
+                    "only when an intentional backfill is needed."
+                ),
+                line=line,
+                snippet="full_refresh=true",
+            )
+        ]
+
+
 ALL_RULES: list[BaseRule] = [
     NoSelectStarRule(),
     MissingPartitionFilterRule(),
@@ -823,4 +1127,8 @@ ALL_RULES: list[BaseRule] = [
     LimitWithoutFilterRule(),
     DbtIncrementalMissingGuardRule(),
     RepeatedCteScanRule(),
+    UnnecessarySelectDistinctRule(),
+    UnclusteredOrMismatchedJoinRule(),
+    RepeatedSubqueryScanRule(),
+    DbtHardcodedFullRefreshRule(),
 ]

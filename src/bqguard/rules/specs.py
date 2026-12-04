@@ -87,6 +87,30 @@ RULE_SPECS: tuple[RuleSpec, ...] = (
         description="Warn when a CTE reading a large table is referenced multiple times (BigQuery may re-evaluate it per reference).",
         default_severity=Severity.WARNING,
     ),
+    RuleSpec(
+        id="BQ012",
+        name="unnecessary-select-distinct",
+        description="Warn on redundant SELECT DISTINCT with GROUP BY or expensive SELECT DISTINCT * on large tables.",
+        default_severity=Severity.WARNING,
+    ),
+    RuleSpec(
+        id="BQ013",
+        name="unclustered-or-mismatched-join",
+        description="Warn on type-cast/function-wrapped JOIN keys or large-table JOINs that bypass cluster keys.",
+        default_severity=Severity.WARNING,
+    ),
+    RuleSpec(
+        id="BQ014",
+        name="repeated-subquery-scan",
+        description="Warn when an identical subquery reading a large table is duplicated multiple times in one query.",
+        default_severity=Severity.WARNING,
+    ),
+    RuleSpec(
+        id="BQ015",
+        name="dbt-hardcoded-full-refresh",
+        description="Flag dbt models that hardcode full_refresh=true inside config(...), silently forcing full rebuilds.",
+        default_severity=Severity.ERROR,
+    ),
 )
 
 SPECS_BY_ID: dict[str, RuleSpec] = {spec.id: spec for spec in RULE_SPECS}

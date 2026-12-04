@@ -163,6 +163,12 @@ def main() -> None:
     help="Expected monthly runs per query for projected savings (default: 30; e.g., 720 for hourly).",
 )
 @click.option(
+    "--max-pr-monthly-increase-usd",
+    type=float,
+    default=None,
+    help="Fail PR if projected monthly cost increase vs --base-ref exceeds this USD ceiling.",
+)
+@click.option(
     "--fail-on",
     type=click.Choice(["error", "warning"], case_sensitive=False),
     default=None,
@@ -205,6 +211,7 @@ def check(
     max_cost_usd: float | None,
     max_gb: float | None,
     runs_per_month: int | None,
+    max_pr_monthly_increase_usd: float | None,
     fail_on: str | None,
     output_format: str,
     output_file: str | None,
@@ -232,6 +239,8 @@ def check(
         cfg.cost.max_gb_scanned = max_gb
     if runs_per_month is not None and runs_per_month > 0:
         cfg.cost.runs_per_month = runs_per_month
+    if max_pr_monthly_increase_usd is not None:
+        cfg.cost.max_pr_monthly_increase_usd = max_pr_monthly_increase_usd
 
     fix_mode: Literal["off", "dry-run", "apply"] = (
         "dry-run" if fix_dry_run else ("apply" if fix else "off")

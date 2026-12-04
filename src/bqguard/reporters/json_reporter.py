@@ -23,6 +23,7 @@ def render_json(summary: AnalysisSummary) -> str:
         "pr_cost_diff": (
             summary.pr_cost_diff.model_dump(mode="json") if summary.pr_cost_diff else None
         ),
+        "pr_budget_exceeded_error": summary.pr_budget_exceeded_error,
         "baseline_suppressed_count": summary.baseline_suppressed_count,
         "inline_ignored_count": summary.total_inline_ignored,
         "metadata_age_days": summary.metadata_age_days,

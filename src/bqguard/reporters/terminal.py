@@ -94,6 +94,8 @@ def render_terminal(summary: AnalysisSummary, use_color: bool = True) -> str:
             f"PR Cost Diff vs {d.base_ref}: ${d.base_estimated_cost_usd:,.2f} -> "
             f"${d.head_estimated_cost_usd:,.2f} ({sign}${d.delta_usd:,.2f}/run{pct_str})"
         )
+    if summary.pr_budget_exceeded_error:
+        lines.append(f"{red}{bold}[BUDGET FAIL]{reset} {summary.pr_budget_exceeded_error}")
     if summary.total_estimated_savings_per_run_usd > 0:
         lines.append(
             f"Est. Potential Savings: ~${summary.total_estimated_savings_per_run_usd:,.2f}/run "

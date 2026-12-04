@@ -143,7 +143,7 @@ class AnalysisEngine:
     def _attach_confidence(self, findings: list[Finding]) -> None:
         """Assign high/medium/low confidence to each finding based on metadata backing."""
         for finding in findings:
-            if finding.rule_id in ("BQ005", "BQ006", "BQ008", "BQ010"):
+            if finding.rule_id in ("BQ005", "BQ006", "BQ008", "BQ010", "BQ012", "BQ015"):
                 finding.confidence = "high"
                 continue
             meta = self.catalog.lookup(finding.table) if finding.table else None

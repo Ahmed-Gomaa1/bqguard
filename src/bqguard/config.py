@@ -24,6 +24,7 @@ class CostConfig(BaseModel):
     max_cost_usd: float | None = Field(default=5.0, ge=0)
     warn_cost_usd: float | None = Field(default=1.0, ge=0)
     max_gb_scanned: float | None = Field(default=None, ge=0)
+    max_pr_monthly_increase_usd: float | None = Field(default=None, ge=0)
     project_id: str | None = None
     location: str | None = None
 
