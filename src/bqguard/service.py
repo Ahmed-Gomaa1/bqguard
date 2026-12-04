@@ -16,10 +16,11 @@ from bqguard.loaders.git_loader import (
     GitError,
     filter_targets_by_changed_files,
     get_changed_sql_files,
+    get_file_at_ref,
 )
 from bqguard.loaders.metadata_loader import load_metadata_file, load_metadata_text
 from bqguard.loaders.sql_loader import load_sql_targets
-from bqguard.models import AnalysisSummary, MetadataCatalog, QueryTarget
+from bqguard.models import AnalysisSummary, CostDiff, MetadataCatalog, QueryTarget
 from bqguard.reporters.markdown import render_markdown
 
 
@@ -163,6 +164,54 @@ def run_check(cfg: BQGuardConfig, req: CheckRequest) -> CheckOutcome:
     summary.metadata_warning = metadata_warning
     summary.metadata_age_days = catalog.age_days()
     summary.metadata_generated_at = catalog.generated_at
+
+    # Compute main vs. PR Cost Diff when --base-ref is supplied and metadata is loaded
+    if req.base_ref and len(catalog) > 0:
+        total_base_usd = 0.0
+        total_head_usd = 0.0
+        compared_any = False
+        for report in summary.reports:
+            if report.target.source_type != "sql":
+                continue
+            base_sql = get_file_at_ref(report.target.source_path, req.base_ref)
+            if base_sql is None:
+                continue
+            base_report = engine.analyze_target(
+                QueryTarget(source_path=report.target.source_path, sql=base_sql)
+            )
+            base_usd = engine.estimate_report_static_cost_usd(base_report)
+            head_usd = engine.estimate_report_static_cost_usd(report)
+            if base_usd == 0.0 and head_usd == 0.0:
+                continue
+            delta_usd = round(head_usd - base_usd, 4)
+            delta_pct = round(((head_usd - base_usd) / base_usd) * 100.0, 1) if base_usd > 0 else None
+            report.cost_diff = CostDiff(
+                base_ref=req.base_ref,
+                base_estimated_cost_usd=base_usd,
+                head_estimated_cost_usd=head_usd,
+                delta_usd=delta_usd,
+                delta_pct=delta_pct,
+            )
+            total_base_usd += base_usd
+            total_head_usd += head_usd
+            compared_any = True
+
+        if compared_any:
+            total_base_usd = round(total_base_usd, 4)
+            total_head_usd = round(total_head_usd, 4)
+            total_delta = round(total_head_usd - total_base_usd, 4)
+            total_pct = (
+                round(((total_head_usd - total_base_usd) / total_base_usd) * 100.0, 1)
+                if total_base_usd > 0
+                else None
+            )
+            summary.pr_cost_diff = CostDiff(
+                base_ref=req.base_ref,
+                base_estimated_cost_usd=total_base_usd,
+                head_estimated_cost_usd=total_head_usd,
+                delta_usd=total_delta,
+                delta_pct=total_pct,
+            )
 
     if req.baseline_path:
         try:

@@ -90,6 +90,26 @@ def get_changed_sql_files(
     return changed_sql
 
 
+def get_file_at_ref(
+    file_path: str | Path,
+    ref: str,
+    cwd: str | Path | None = None,
+) -> str | None:
+    """Return the contents of `file_path` at git revision `ref`, or None if it didn't exist."""
+    target = Path(file_path).resolve()
+    start_dir = Path(cwd).resolve() if cwd else target.parent
+    try:
+        repo_root = get_git_repo_root(start_dir)
+        rel = target.relative_to(repo_root).as_posix()
+    except (GitError, ValueError):
+        return None
+
+    try:
+        return _run_git(["show", f"{ref}:{rel}"], repo_root)
+    except GitError:
+        return None
+
+
 def filter_targets_by_changed_files(
     targets: list[QueryTarget],
     changed_files: set[Path],

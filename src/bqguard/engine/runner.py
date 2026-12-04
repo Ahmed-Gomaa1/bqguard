@@ -88,9 +88,25 @@ class AnalysisEngine:
                 else:
                     findings.append(cost_finding)
 
+        # Enrich findings with static metadata-based before/after cost estimates
+        self._attach_cost_estimates(findings)
+
         # Sort findings deterministically by severity (error -> warning -> info), line, rule_id
         sev_rank = {Severity.ERROR: 0, Severity.WARNING: 1, Severity.INFO: 2, Severity.OFF: 3}
         findings.sort(key=lambda f: (sev_rank.get(f.severity, 9), f.line or 0, f.rule_id))
+
+        # Precompute non-destructive surgical fix preview for PR suggestion blocks
+        suggested_fix_sql: str | None = None
+        suggested_fix_diff: str | None = None
+        suggested_fix_changes: list[str] = []
+        if target.source_type == "sql" and any(f.rule_id in ("BQ003", "BQ005") for f in findings):
+            from bqguard.engine.fixer import SQLAutoFixer
+
+            fix_res = SQLAutoFixer(config=self.config, catalog=self.catalog).fix_target(target)
+            if fix_res.changed:
+                suggested_fix_sql = fix_res.fixed_sql
+                suggested_fix_diff = fix_res.unified_diff()
+                suggested_fix_changes = fix_res.changes
 
         return QueryReport(
             target=target,
@@ -98,11 +114,97 @@ class AnalysisEngine:
             cost_estimate=cost_estimate,
             inline_ignored_count=len(ignored_rules),
             inline_ignored_rules=sorted(set(ignored_rules)),
+            suggested_fix_sql=suggested_fix_sql,
+            suggested_fix_diff=suggested_fix_diff,
+            suggested_fix_changes=suggested_fix_changes,
         )
 
     def analyze_many(self, targets: list[QueryTarget]) -> AnalysisSummary:
         reports = [self.analyze_target(t) for t in targets]
-        return AnalysisSummary(reports=reports, fail_on=self.config.fail_on)
+        return AnalysisSummary(
+            reports=reports,
+            fail_on=self.config.fail_on,
+            runs_per_month=self.config.cost.runs_per_month,
+        )
+
+    def _attach_cost_estimates(self, findings: list[Finding]) -> None:
+        """Attach conservative adapter-driven before/after USD cost estimates to findings."""
+        from bqguard.adapters import get_adapter
+
+        adapter = get_adapter(self.config.dialect)
+        price_per_tb = self.config.cost.price_per_tb_usd
+        for finding in findings:
+            if not finding.table:
+                continue
+            meta = self.catalog.lookup(finding.table)
+            if meta is None or meta.size_gb <= 0:
+                continue
+
+            est = adapter.estimate_finding_cost(finding, meta, price_per_tb_usd=price_per_tb)
+            if est is not None:
+                before_usd, after_usd = est
+                savings_usd = round(max(0.0, before_usd - after_usd), 4)
+                finding.estimated_cost_before_usd = before_usd
+                finding.estimated_cost_after_usd = after_usd
+                finding.estimated_savings_per_run_usd = savings_usd
+
+    def estimate_report_static_cost_usd(self, report: QueryReport) -> float:
+        """Estimate a query's current per-run USD cost from metadata and its AST findings."""
+        if report.parse_error:
+            return 0.0
+        from sqlglot import exp
+
+        from bqguard.adapters import get_adapter
+        from bqguard.engine.parser import get_cte_names, table_full_name
+
+        parsed = parse_sql(report.target.sql, dialect=self.config.dialect)
+        if parsed.parse_error or not parsed.expressions:
+            return 0.0
+
+        adapter = get_adapter(self.config.dialect)
+        price_per_tb = self.config.cost.price_per_tb_usd
+
+        # Collect distinct physical tables referenced in the query
+        physical_metas = {}
+        for expr in parsed.expressions:
+            cte_names = get_cte_names(expr)
+            for tbl in expr.find_all(exp.Table):
+                fqn = table_full_name(tbl)
+                if not fqn or fqn in cte_names:
+                    continue
+                meta = self.catalog.lookup(fqn)
+                if meta is not None and meta.size_gb > 0:
+                    physical_metas[meta.normalized_name] = meta
+
+        # Map rule IDs hitting each normalized table
+        rules_by_table: dict[str, set[str]] = {}
+        for f in report.findings:
+            if f.table:
+                meta = self.catalog.lookup(f.table)
+                key = meta.normalized_name if meta else f.table.lower()
+                rules_by_table.setdefault(key, set()).add(f.rule_id)
+
+        total_gb = 0.0
+        for key, meta in physical_metas.items():
+            table_rules = rules_by_table.get(key, set())
+            has_full_scan_issue = bool(table_rules & {"BQ002", "BQ003", "BQ009"})
+            has_select_star = "BQ001" in table_rules
+
+            if has_full_scan_issue:
+                scan_gb = meta.size_gb
+            elif meta.normalized_partition_column:
+                scan_gb = meta.size_gb / 30.0
+            else:
+                scan_gb = meta.size_gb
+
+            if not has_select_star:
+                scan_gb *= 0.5
+            if "BQ011" in table_rules:
+                scan_gb *= 2.0
+
+            total_gb += scan_gb
+
+        return adapter.gb_to_usd(total_gb, price_per_tb_usd=price_per_tb)
 
     def _evaluate_cost_threshold(
         self,

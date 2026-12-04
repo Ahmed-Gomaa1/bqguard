@@ -150,6 +150,12 @@ def main() -> None:
 @click.option("--max-cost-usd", type=float, default=None, help="Override max allowed USD cost per query.")
 @click.option("--max-gb", type=float, default=None, help="Override max allowed GB scanned per query.")
 @click.option(
+    "--runs-per-month",
+    type=int,
+    default=None,
+    help="Expected monthly runs per query for projected savings (default: 30; e.g., 720 for hourly).",
+)
+@click.option(
     "--fail-on",
     type=click.Choice(["error", "warning"], case_sensitive=False),
     default=None,
@@ -190,6 +196,7 @@ def check(
     gcp_project: str | None,
     max_cost_usd: float | None,
     max_gb: float | None,
+    runs_per_month: int | None,
     fail_on: str | None,
     output_format: str,
     output_file: str | None,
@@ -215,6 +222,8 @@ def check(
         cfg.cost.max_cost_usd = max_cost_usd
     if max_gb is not None:
         cfg.cost.max_gb_scanned = max_gb
+    if runs_per_month is not None and runs_per_month > 0:
+        cfg.cost.runs_per_month = runs_per_month
 
     fix_mode: Literal["off", "dry-run", "apply"] = (
         "dry-run" if fix_dry_run else ("apply" if fix else "off")
@@ -380,6 +389,47 @@ def generate_baseline(
     baseline = save_baseline(outcome.summary, output_file)
     total = sum(e.count for e in baseline.entries)
     click.echo(f"Baseline written to {output_file} ({total} finding(s) across {len(baseline.entries)} fingerprint(s)).")
+
+
+@main.command("explain-snowflake")
+@click.argument("explain_file", type=click.Path(exists=True, dir_okay=False))
+@click.option(
+    "-f",
+    "--format",
+    "output_format",
+    type=click.Choice(["terminal", "json"], case_sensitive=False),
+    default="terminal",
+    show_default=True,
+    help="Output format.",
+)
+def explain_snowflake(explain_file: str, output_format: str) -> None:
+    """Analyze a Snowflake EXPLAIN (JSON or TEXT) plan for micro-partition pruning efficiency."""
+    import json
+
+    from bqguard.adapters import get_adapter
+
+    text = Path(explain_file).read_text(encoding="utf-8")
+    report = get_adapter("snowflake").analyze_explain(text)
+    if report is None:
+        raise click.ClickException(
+            "Could not parse Snowflake partition pruning stats (`partitionsAssigned` / `partitionsTotal`)."
+        )
+
+    if output_format.lower() == "json":
+        click.echo(json.dumps(report.model_dump(mode="json"), indent=2))
+    else:
+        pruned_pct = round(report.pruned_ratio * 100.0, 1)
+        click.echo(
+            f"Snowflake EXPLAIN Pruning: {report.partitions_assigned}/{report.partitions_total} "
+            f"partitions scanned ({report.scanned_pct}% scanned, {pruned_pct}% pruned)"
+        )
+        if report.bytes_assigned is not None:
+            click.echo(f"Bytes Assigned: {report.bytes_assigned / (1024**3):,.2f} GB")
+        if report.pruning_warning:
+            click.echo(f"[WARN] {report.pruning_warning}")
+
+    if report.pruning_warning:
+        sys.exit(1)
 
 
 @main.command("ui")

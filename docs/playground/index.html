@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>bqguard — Online SQL &amp; dbt FinOps Playground</title>
+  <script src="https://cdn.jsdelivr.net/pyodide/v0.27.4/full/pyodide.js"></script>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --border: #1f2937;
+      --text: #e5e7eb;
+      --muted: #9ca3af;
+      --accent: #38bdf8;
+      --green: #34d399;
+      --amber: #fbbf24;
+      --red: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 24px;
+      border-bottom: 1px solid var(--border);
+      background: #0f172a;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.1rem; }
+    .badge {
+      font-size: 0.72rem;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+    .status-pill {
+      font-size: 0.8rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(251, 191, 36, 0.15);
+      color: var(--amber);
+    }
+    .status-pill.ready { background: rgba(52, 211, 153, 0.15); color: var(--green); }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 12px 24px;
+      border-bottom: 1px solid var(--border);
+      align-items: center;
+    }
+    select, button, input[type="number"] {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 0.88rem;
+    }
+    button { cursor: pointer; font-weight: 600; transition: opacity 0.15s; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.primary { background: var(--accent); color: #0b1120; border-color: var(--accent); }
+    button.fix { background: var(--green); color: #0b1120; border-color: var(--green); }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      padding: 16px 24px;
+    }
+    @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .card-header {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.82rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    textarea {
+      width: 100%;
+      min-height: 240px;
+      background: #090e1a;
+      color: #f3f4f6;
+      border: 0;
+      padding: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.85rem;
+      line-height: 1.5;
+      resize: vertical;
+      outline: none;
+    }
+    .savings-bar {
+      margin: 12px 14px 0;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: rgba(52, 211, 153, 0.1);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      color: var(--green);
+      font-size: 0.88rem;
+      font-weight: 600;
+      display: none;
+    }
+    .findings { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+    .finding {
+      border-left: 3px solid var(--red);
+      background: #0f172a;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.86rem;
+    }
+    .finding.warning { border-left-color: var(--amber); }
+    .finding-top { display: flex; justify-content: space-between; gap: 8px; font-weight: 700; margin-bottom: 4px; }
+    .finding-fix { color: var(--accent); margin-top: 6px; font-size: 0.82rem; }
+    pre {
+      margin: 0;
+      padding: 14px;
+      background: #090e1a;
+      overflow-x: auto;
+      font-size: 0.82rem;
+      line-height: 1.45;
+      color: #d1d5db;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    .footer-note { padding: 0 24px 20px; color: var(--muted); font-size: 0.8rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>bqguard</span>
+      <span class="badge">Zero-Install Browser Playground (Pyodide)</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:12px;">
+      <span id="runtimeStatus" class="status-pill">Loading Python + bqguard in browser...</span>
+      <a href="https://github.com/Ahmed-Gomaa1/bqguard" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://pypi.org/project/bqguard/" target="_blank" rel="noopener">PyPI</a>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <label>Preset:
+      <select id="presetSelect">
+        <option value="bigquery_bad">BigQuery — Expensive Anti-Patterns</option>
+        <option value="bigquery_good">BigQuery — Optimized Clean Query</option>
+        <option value="snowflake_demo">Snowflake — Non-SARGable &amp; UNION</option>
+        <option value="databricks_demo">Databricks SQL — Anti-Patterns</option>
+      </select>
+    </label>
+    <label>Dialect:
+      <select id="dialectSelect">
+        <option value="bigquery">bigquery</option>
+        <option value="snowflake">snowflake</option>
+        <option value="databricks">databricks</option>
+      </select>
+    </label>
+    <label>Runs/mo:
+      <input id="runsInput" type="number" value="30" min="1" style="width:76px;" />
+    </label>
+    <button id="analyzeBtn" class="primary" disabled>Analyze SQL</button>
+    <button id="fixBtn" class="fix" disabled>Surgical Auto-Fix</button>
+  </div>
+
+  <div class="grid">
+    <div style="display:flex;flex-direction:column;gap:16px;">
+      <div class="card">
+        <div class="card-header"><span>SQL Query</span></div>
+        <textarea id="sqlInput" spellcheck="false"></textarea>
+      </div>
+      <div class="card">
+        <div class="card-header"><span>Offline metadata.yaml (zero prod credentials)</span></div>
+        <textarea id="metaInput" style="min-height:170px;" spellcheck="false"></textarea>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:16px;">
+      <div class="card">
+        <div class="card-header">
+          <span>FinOps Findings</span>
+          <span id="summaryBadge"></span>
+        </div>
+        <div id="savingsBar" class="savings-bar"></div>
+        <div id="findingsList" class="findings">
+          <div style="color:var(--muted);">Waiting for Pyodide runtime to finish loading...</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><span>Surgical Auto-Fix Diff / PR Markdown</span></div>
+        <pre id="diffOutput">Click "Analyze SQL" or "Surgical Auto-Fix" once the runtime is ready.</pre>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer-note">
+    Runs 100% locally in your browser via WebAssembly (Pyodide). No SQL or metadata ever leaves your machine.
+  </div>
+
+  <script>
+    const PRESETS = {
+      bigquery_bad: {
+        dialect: "bigquery",
+        sql: `-- Expensive hourly BigQuery query (~$20k/mo if unfixed!)
+WITH sorted_events AS (
+  SELECT
+    e.*,
+    c.country_name
+  FROM \`prod.analytics.user_events\` e
+  JOIN \`prod.analytics.dim_countries\` c
+    ON e.country_code = c.code
+  WHERE EXTRACT(YEAR FROM e.event_timestamp) = 2026
+    AND e.event_name LIKE '%checkout'
+  ORDER BY e.event_timestamp DESC
+)
+SELECT event_id, user_id, event_timestamp, country_name
+FROM sorted_events
+UNION DISTINCT
+SELECT event_id, user_id, event_timestamp, country_name
+FROM \`prod.analytics.legacy_checkouts\``,
+        meta: `generated_at: "2026-12-04"
+tables:
+  - name: prod.analytics.user_events
+    size_gb: 4500.0
+    partition_column: event_timestamp
+    partition_data_type: TIMESTAMP
+    cluster_columns: [country_code, event_name]
+    column_sizes_gb:
+      payload_json: 2100.0
+      raw_headers: 1200.0
+      event_id: 80.0
+  - name: prod.analytics.dim_countries
+    size_gb: 0.002
+  - name: prod.analytics.legacy_checkouts
+    size_gb: 600.0
+    partition_column: event_timestamp
+    partition_data_type: TIMESTAMP`
+      },
+      bigquery_good: {
+        dialect: "bigquery",
+        sql: `SELECT
+  e.event_id,
+  e.user_id,
+  e.event_timestamp
+FROM \`prod.analytics.user_events\` e
+WHERE e.event_timestamp >= TIMESTAMP('2026-12-01 00:00:00')
+  AND e.event_timestamp < TIMESTAMP('2026-12-02 00:00:00')
+  AND e.event_name LIKE 'web_checkout%'`,
+        meta: `generated_at: "2026-12-04"
+tables:
+  - name: prod.analytics.user_events
+    size_gb: 4500.0
+    partition_column: event_timestamp
+    partition_data_type: TIMESTAMP
+    cluster_columns: [country_code, event_name]`
+      },
+      snowflake_demo: {
+        dialect: "snowflake",
+        sql: `SELECT *
+FROM PROD_DW.ANALYTICS.EVENTS
+WHERE TO_DATE(EVENT_TS) = '2026-12-03'
+UNION
+SELECT *
+FROM PROD_DW.ANALYTICS.EVENTS_ARCHIVE`,
+        meta: `generated_at: "2026-12-04"
+tables:
+  - name: PROD_DW.ANALYTICS.EVENTS
+    size_gb: 1800.0
+    partition_column: event_ts
+    partition_data_type: TIMESTAMP
+  - name: PROD_DW.ANALYTICS.EVENTS_ARCHIVE
+    size_gb: 900.0
+    partition_column: event_ts
+    partition_data_type: TIMESTAMP`
+      },
+      databricks_demo: {
+        dialect: "databricks",
+        sql: `SELECT *
+FROM main.lakehouse.clickstream
+WHERE YEAR(event_time) = 2026
+LIMIT 50`,
+        meta: `generated_at: "2026-12-04"
+tables:
+  - name: main.lakehouse.clickstream
+    size_gb: 2400.0
+    partition_column: event_time
+    partition_data_type: TIMESTAMP`
+      }
+    };
+
+    const sqlInput = document.getElementById("sqlInput");
+    const metaInput = document.getElementById("metaInput");
+    const dialectSelect = document.getElementById("dialectSelect");
+    const presetSelect = document.getElementById("presetSelect");
+    const runsInput = document.getElementById("runsInput");
+    const analyzeBtn = document.getElementById("analyzeBtn");
+    const fixBtn = document.getElementById("fixBtn");
+    const statusEl = document.getElementById("runtimeStatus");
+    const findingsList = document.getElementById("findingsList");
+    const diffOutput = document.getElementById("diffOutput");
+    const savingsBar = document.getElementById("savingsBar");
+    const summaryBadge = document.getElementById("summaryBadge");
+
+    function applyPreset(name) {
+      const p = PRESETS[name] || PRESETS.bigquery_bad;
+      sqlInput.value = p.sql;
+      metaInput.value = p.meta;
+      dialectSelect.value = p.dialect;
+    }
+    applyPreset("bigquery_bad");
+    presetSelect.addEventListener("change", () => {
+      applyPreset(presetSelect.value);
+      if (window._pyReady) runAnalyze();
+    });
+
+    let pyodide = null;
+
+    async function initRuntime() {
+      try {
+        pyodide = await loadPyodide();
+        await pyodide.loadPackage(["micropip", "pydantic", "pyyaml"]);
+        statusEl.textContent = "Installing bqguard from PyPI...";
+        await pyodide.runPythonAsync(`
+import micropip
+await micropip.install("bqguard")
+import json
+from bqguard.config import BQGuardConfig
+from bqguard.engine.fixer import SQLAutoFixer
+from bqguard.engine.runner import AnalysisEngine
+from bqguard.loaders.metadata_loader import load_metadata_text
+from bqguard.models import QueryTarget
+from bqguard.reporters.markdown import render_markdown
+
+def bqg_analyze(sql, meta_yaml, dialect, runs_per_month):
+    cfg = BQGuardConfig(dialect=dialect)
+    cfg.cost.runs_per_month = max(1, int(runs_per_month or 30))
+    cat = load_metadata_text(meta_yaml) if meta_yaml.strip() else None
+    engine = AnalysisEngine(config=cfg, catalog=cat)
+    summary = engine.analyze_many([QueryTarget(source_path="playground.sql", sql=sql)])
+    report = summary.reports[0]
+    return json.dumps({
+        "passed": summary.passed,
+        "errors": summary.total_errors,
+        "warnings": summary.total_warnings,
+        "savings_run": getattr(summary, "total_estimated_savings_per_run_usd", 0.0),
+        "savings_month": getattr(summary, "total_estimated_monthly_savings_usd", 0.0),
+        "runs_per_month": cfg.cost.runs_per_month,
+        "parse_error": report.parse_error,
+        "findings": [f.model_dump(mode="json") for f in report.findings],
+        "markdown": render_markdown(summary),
+    })
+
+def bqg_fix(sql, meta_yaml, dialect):
+    cfg = BQGuardConfig(dialect=dialect)
+    cat = load_metadata_text(meta_yaml) if meta_yaml.strip() else None
+    fixer = SQLAutoFixer(config=cfg, catalog=cat)
+    res = fixer.fix_target(QueryTarget(source_path="playground.sql", sql=sql))
+    return json.dumps({
+        "changed": res.changed,
+        "strategy": res.strategy,
+        "fixed_sql": res.fixed_sql,
+        "diff": res.unified_diff(),
+        "changes": res.changes,
+    })
+        `);
+        window._pyReady = true;
+        statusEl.textContent = "Ready (bqguard running in WebAssembly)";
+        statusEl.classList.add("ready");
+        analyzeBtn.disabled = false;
+        fixBtn.disabled = false;
+        runAnalyze();
+      } catch (err) {
+        statusEl.textContent = "Failed to load Pyodide: " + err;
+      }
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function runAnalyze() {
+      pyodide.globals.set("_sql", sqlInput.value);
+      pyodide.globals.set("_meta", metaInput.value);
+      pyodide.globals.set("_dialect", dialectSelect.value);
+      pyodide.globals.set("_runs", parseInt(runsInput.value || "30", 10));
+      const raw = pyodide.runPython("bqg_analyze(_sql, _meta, _dialect, _runs)");
+      const data = JSON.parse(raw);
+
+      summaryBadge.textContent = `${data.errors} error(s) · ${data.warnings} warning(s)`;
+      if (data.savings_run > 0) {
+        savingsBar.style.display = "block";
+        savingsBar.textContent = `Est. Potential Savings: ~$${data.savings_run.toFixed(2)} / run (~$${data.savings_month.toLocaleString()} / month at ${data.runs_per_month} runs/mo)`;
+      } else {
+        savingsBar.style.display = "none";
+      }
+
+      if (data.parse_error) {
+        findingsList.innerHTML = `<div class="finding"><strong>Parse Error:</strong> ${escapeHtml(data.parse_error)}</div>`;
+      } else if (!data.findings.length) {
+        findingsList.innerHTML = `<div style="color:var(--green);font-weight:600;">No cost or performance issues detected!</div>`;
+      } else {
+        findingsList.innerHTML = data.findings.map(f => `
+          <div class="finding ${f.severity}">
+            <div class="finding-top">
+              <span>${escapeHtml(f.rule_id)} (${escapeHtml(f.rule_name)})</span>
+              <span>Line ${f.line ?? "-"} · ${escapeHtml(f.severity).toUpperCase()}</span>
+            </div>
+            <div>${escapeHtml(f.message)}</div>
+            <div class="finding-fix">Fix: ${escapeHtml(f.suggestion)}</div>
+          </div>
+        `).join("");
+      }
+      diffOutput.textContent = data.markdown;
+    }
+
+    function runFix() {
+      pyodide.globals.set("_sql", sqlInput.value);
+      pyodide.globals.set("_meta", metaInput.value);
+      pyodide.globals.set("_dialect", dialectSelect.value);
+      const raw = pyodide.runPython("bqg_fix(_sql, _meta, _dialect)");
+      const data = JSON.parse(raw);
+      if (data.changed) {
+        sqlInput.value = data.fixed_sql;
+        diffOutput.textContent = `Strategy: ${data.strategy}\nChanges:\n- ${data.changes.join("\n- ")}\n\n${data.diff}`;
+        runAnalyze();
+      } else {
+        diffOutput.textContent = "No auto-fixable BQ003 or BQ005 issues found.";
+      }
+    }
+
+    analyzeBtn.addEventListener("click", runAnalyze);
+    fixBtn.addEventListener("click", runFix);
+    initRuntime();
+  </script>
+</body>
+</html>

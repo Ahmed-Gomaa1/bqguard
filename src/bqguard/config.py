@@ -20,6 +20,7 @@ class CostConfig(BaseModel):
     """BigQuery pricing and dry-run budget thresholds."""
 
     price_per_tb_usd: float = Field(default=6.25, gt=0)
+    runs_per_month: int = Field(default=30, ge=1)
     max_cost_usd: float | None = Field(default=5.0, ge=0)
     warn_cost_usd: float | None = Field(default=1.0, ge=0)
     max_gb_scanned: float | None = Field(default=None, ge=0)

@@ -371,9 +371,12 @@ repos:
 
 ---
 
-## Local Web Playground
+## Local & Online Web Playground
 
-Run an interactive browser UI with built-in BigQuery, Snowflake, and Databricks presets, live metadata editing, PR Markdown preview, and surgical Auto-Fix diffs:
+Try `bqguard` directly in your browser with **zero installation** (100% client-side via Pyodide WebAssembly, hosted via GitHub Pages):
+- **Online Playground:** [docs/playground/index.html](docs/playground/index.html) (`https://ahmed-gomaa1.github.io/bqguard/` once GitHub Pages is enabled)
+
+Or run the local interactive browser UI with built-in BigQuery, Snowflake, and Databricks presets, live metadata editing, PR Markdown preview, and surgical Auto-Fix diffs:
 
 ```bash
 bqguard ui --port 8765
@@ -405,7 +408,7 @@ bqguard ui --port 8765
 ## Development & Testing
 
 ```bash
-# Run the full test suite (59 tests covering AST rules, surgical patching, dbt, git, baseline, SARIF, Golden Corpus, and Web UI)
+# Run the full test suite (66 tests covering AST rules, warehouse adapters, Snowflake EXPLAIN pruning, PR cost diff, GitHub suggestions, surgical patching, dbt, git, baseline, SARIF, Golden Corpus, and Web UI)
 pytest -v
 ```
 

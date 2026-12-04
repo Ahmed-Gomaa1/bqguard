@@ -28,6 +28,8 @@ class TableMetadata(BaseModel):
     partition_type: str | None = None
     partition_data_type: str | None = None
     cluster_columns: list[str] = Field(default_factory=list)
+    columns: list[str] = Field(default_factory=list)
+    column_sizes_gb: dict[str, float] = Field(default_factory=dict)
     require_partition_filter: bool = False
     description: str | None = None
 
@@ -110,6 +112,8 @@ class MetadataCatalog(BaseModel):
                     partition_type=existing.partition_type or meta.partition_type,
                     partition_data_type=existing.partition_data_type or meta.partition_data_type,
                     cluster_columns=existing.cluster_columns or meta.cluster_columns,
+                    columns=existing.columns or meta.columns,
+                    column_sizes_gb=existing.column_sizes_gb or meta.column_sizes_gb,
                     require_partition_filter=(
                         existing.require_partition_filter or meta.require_partition_filter
                     ),
@@ -167,6 +171,9 @@ class Finding(BaseModel):
     table: str | None = None
     column: str | None = None
     snippet: str | None = None
+    estimated_cost_before_usd: float | None = None
+    estimated_cost_after_usd: float | None = None
+    estimated_savings_per_run_usd: float | None = None
 
 
 class CostEstimate(BaseModel):
@@ -181,15 +188,29 @@ class CostEstimate(BaseModel):
     error: str | None = None
 
 
+class CostDiff(BaseModel):
+    """Comparison of estimated per-run query cost between a git base ref and current PR."""
+
+    base_ref: str
+    base_estimated_cost_usd: float = 0.0
+    head_estimated_cost_usd: float = 0.0
+    delta_usd: float = 0.0
+    delta_pct: float | None = None
+
+
 class QueryReport(BaseModel):
     """Analysis result for a single QueryTarget."""
 
     target: QueryTarget
     findings: list[Finding] = Field(default_factory=list)
     cost_estimate: CostEstimate | None = None
+    cost_diff: CostDiff | None = None
     parse_error: str | None = None
     inline_ignored_count: int = 0
     inline_ignored_rules: list[str] = Field(default_factory=list)
+    suggested_fix_sql: str | None = None
+    suggested_fix_diff: str | None = None
+    suggested_fix_changes: list[str] = Field(default_factory=list)
 
     @property
     def error_count(self) -> int:
@@ -198,6 +219,16 @@ class QueryReport(BaseModel):
     @property
     def warning_count(self) -> int:
         return sum(1 for f in self.findings if f.severity == Severity.WARNING)
+
+    @property
+    def estimated_savings_per_run_usd(self) -> float:
+        """Conservative per-query savings estimate (deduplicated per table to avoid double counting)."""
+        by_table: dict[str, float] = {}
+        for f in self.findings:
+            if f.estimated_savings_per_run_usd and f.estimated_savings_per_run_usd > 0:
+                key = (f.table or f.rule_id).lower()
+                by_table[key] = max(by_table.get(key, 0.0), f.estimated_savings_per_run_usd)
+        return round(sum(by_table.values()), 4)
 
 
 class AnalysisSummary(BaseModel):
@@ -209,6 +240,16 @@ class AnalysisSummary(BaseModel):
     metadata_age_days: int | None = None
     metadata_generated_at: str | None = None
     baseline_suppressed_count: int = 0
+    runs_per_month: int = 30
+    pr_cost_diff: CostDiff | None = None
+
+    @property
+    def total_estimated_savings_per_run_usd(self) -> float:
+        return round(sum(r.estimated_savings_per_run_usd for r in self.reports), 4)
+
+    @property
+    def total_estimated_monthly_savings_usd(self) -> float:
+        return round(self.total_estimated_savings_per_run_usd * self.runs_per_month, 2)
 
     @property
     def total_inline_ignored(self) -> int:
