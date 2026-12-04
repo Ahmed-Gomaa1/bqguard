@@ -70,6 +70,8 @@ def render_markdown(summary: AnalysisSummary) -> str:
             f"**Metadata Snapshot Age:** `{summary.metadata_age_days}d` "
             f"(`{summary.metadata_generated_at}`)"
         )
+    if summary.pr_budget_exceeded_error:
+        lines.append(f"\n> **PR Budget Gate Failed:** {_escape_md(summary.pr_budget_exceeded_error)}")
     if summary.metadata_warning:
         lines.append(f"\n> **Metadata Warning:** {_escape_md(summary.metadata_warning)}")
 

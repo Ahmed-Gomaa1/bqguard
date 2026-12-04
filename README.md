@@ -246,6 +246,7 @@ bqguard ui --port 8765
 | `--jobs-cost <PATH>` | — | Offline CSV/JSON export from `INFORMATION_SCHEMA.JOBS` or `system.billing` to rank findings by real historical spend. |
 | `--fix` / `--fix-dry-run` | `false` | Apply or preview safe surgical AST fixes (`BQ003`, `BQ005`). |
 | `--runs-per-month <INT>` | `30` | Expected monthly runs per query for projected savings (e.g., `30` daily, `720` hourly). |
+| `--max-pr-monthly-increase-usd <FLOAT>` | — | Fail PR if projected monthly cost increase vs `--base-ref` exceeds this USD budget ceiling. |
 | `--dry-run` | `false` | Run free BigQuery Dry Run API to estimate exact GB scanned & USD cost (`BQ008`). |
 | `--max-cost-usd <FLOAT>` | `5.0` | Override maximum allowed USD cost per query in `--dry-run` mode. |
 | `--max-gb <FLOAT>` | — | Override maximum allowed GB scanned per query in `--dry-run` mode. |
@@ -353,6 +354,10 @@ See the full [Rules Reference](docs/rules/README.md) for bad/good SQL examples, 
 | [**`BQ009`**](docs/rules/BQ009.md) | `limit-does-not-reduce-scan` | `warning` | — | Warns when `LIMIT` is used on a large table without a `WHERE` filter (`LIMIT` does not reduce bytes billed in BigQuery). |
 | [**`BQ010`**](docs/rules/BQ010.md) | `dbt-incremental-missing-guard` | `error` | — | Flags `dbt` models configured as `materialized='incremental'` that omit an `is_incremental()` guard. |
 | [**`BQ011`**](docs/rules/BQ011.md) | `repeated-cte-scan` | `warning` | — | Warns when a CTE reading a large table is referenced multiple times (BigQuery may re-evaluate it per reference). |
+| [**`BQ012`**](docs/rules/BQ012.md) | `unnecessary-select-distinct` | `warning` | — | Warns on redundant `SELECT DISTINCT` with `GROUP BY` or expensive `SELECT DISTINCT *` on large tables. |
+| [**`BQ013`**](docs/rules/BQ013.md) | `unclustered-or-mismatched-join` | `warning` | — | Warns on `CAST`/function-wrapped JOIN keys or large-table JOINs bypassing declared `cluster_columns`. |
+| [**`BQ014`**](docs/rules/BQ014.md) | `repeated-subquery-scan` | `warning` | — | Warns when an identical subquery reading a large table is duplicated 2+ times in one query. |
+| [**`BQ015`**](docs/rules/BQ015.md) | `dbt-hardcoded-full-refresh` | `error` | — | Flags `dbt` models that hardcode `full_refresh=true` inside `{{ config(...) }}`, silently forcing full rebuilds. |
 
 ---
 
@@ -383,7 +388,7 @@ Drop `bqguard` into any Pull Request workflow in a few lines:
   with:
     fetch-depth: 0
 
-- uses: Ahmed-Gomaa1/bqguard@v0.7.0
+- uses: Ahmed-Gomaa1/bqguard@v0.8.0
   with:
     metadata: metadata.yaml
     preset: balanced
@@ -418,7 +423,7 @@ Add to your repository's `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/Ahmed-Gomaa1/bqguard
-    rev: v0.7.0
+    rev: v0.8.0
     hooks:
       - id: bqguard
         args: ["--metadata", "metadata.yaml"]
@@ -462,7 +467,7 @@ bqguard ui --port 8765
 ## Development & Testing
 
 ```bash
-# Run the full test suite (70 tests covering AST rules, confidence scoring, warehouse adapters, Snowflake EXPLAIN, Databricks Delta health, JOBS spend ranking, PR cost diff, GitHub suggestions, surgical patching, dbt, git, baseline, SARIF, Golden Corpus, and Web UI)
+# Run the full test suite (75 tests covering BQ001-BQ015, confidence scoring, warehouse adapters, Snowflake EXPLAIN, Databricks Delta health, JOBS spend ranking, PR cost diff & monthly budget gate, GitHub suggestions, surgical patching, dbt, git, baseline, SARIF, Golden Corpus, and Web UI)
 pytest -v
 ```
 

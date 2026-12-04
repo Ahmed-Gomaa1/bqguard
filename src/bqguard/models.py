@@ -244,6 +244,7 @@ class AnalysisSummary(BaseModel):
     baseline_suppressed_count: int = 0
     runs_per_month: int = 30
     pr_cost_diff: CostDiff | None = None
+    pr_budget_exceeded_error: str | None = None
 
     @property
     def total_estimated_savings_per_run_usd(self) -> float:
@@ -295,6 +296,8 @@ class AnalysisSummary(BaseModel):
 
     @property
     def passed(self) -> bool:
+        if self.pr_budget_exceeded_error is not None:
+            return False
         if self.fail_on == "warning":
             return self.total_errors == 0 and self.total_warnings == 0
         return self.total_errors == 0

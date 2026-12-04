@@ -229,6 +229,14 @@ def run_check(cfg: BQGuardConfig, req: CheckRequest) -> CheckOutcome:
                 delta_usd=total_delta,
                 delta_pct=total_pct,
             )
+            if cfg.cost.max_pr_monthly_increase_usd is not None:
+                monthly_delta = round(total_delta * summary.runs_per_month, 2)
+                if monthly_delta > cfg.cost.max_pr_monthly_increase_usd:
+                    summary.pr_budget_exceeded_error = (
+                        f"PR increases projected monthly spend by +${monthly_delta:,.2f}/mo "
+                        f"(at {summary.runs_per_month} runs/mo), exceeding PR budget ceiling "
+                        f"(${cfg.cost.max_pr_monthly_increase_usd:,.2f}/mo)."
+                    )
 
     if req.baseline_path:
         try:
