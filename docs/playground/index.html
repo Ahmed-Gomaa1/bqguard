@@ -3,253 +3,706 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>bqguard — Online SQL &amp; dbt FinOps Playground</title>
+  <title>bqguard — SQL &amp; dbt FinOps Playground</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/pyodide/v0.27.4/full/pyodide.js"></script>
   <style>
     :root {
-      --bg: #0b1120;
-      --panel: #111827;
-      --border: #1f2937;
-      --text: #e5e7eb;
-      --muted: #9ca3af;
-      --accent: #38bdf8;
-      --green: #34d399;
-      --amber: #fbbf24;
-      --red: #f87171;
+      --bg: #070a12;
+      --surface: rgba(15, 23, 42, 0.72);
+      --surface-solid: #0d1321;
+      --editor-bg: #060913;
+      --border: rgba(148, 163, 184, 0.14);
+      --border-hover: rgba(56, 189, 248, 0.35);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --cyan: #38bdf8;
+      --indigo: #818cf8;
+      --emerald: #10b981;
+      --emerald-soft: rgba(16, 185, 129, 0.14);
+      --rose: #f43f5e;
+      --rose-soft: rgba(244, 63, 94, 0.14);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.14);
+      --radius: 14px;
     }
+
     * { box-sizing: border-box; }
+
     body {
       margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: var(--bg);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(ellipse 80% 45% at 50% -10%, rgba(56, 189, 248, 0.13), transparent),
+        radial-gradient(ellipse 55% 40% at 85% 5%, rgba(129, 140, 248, 0.10), transparent);
       color: var(--text);
       min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
     }
+
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.22); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.38); }
+
     header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 14px 24px;
+      padding: 14px 28px;
       border-bottom: 1px solid var(--border);
-      background: #0f172a;
+      background: rgba(7, 10, 18, 0.82);
+      backdrop-filter: blur(14px);
       flex-wrap: wrap;
-      gap: 12px;
+      gap: 14px;
     }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.1rem; }
-    .badge {
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+    }
+
+    .logo-box {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #0ea5e9 0%, #6366f1 100%);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 0 22px rgba(56, 189, 248, 0.35);
+    }
+
+    .brand-title {
+      font-weight: 800;
+      font-size: 1.15rem;
+      letter-spacing: -0.02em;
+      background: linear-gradient(90deg, #f8fafc 0%, #bae6fd 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .brand-sub {
       font-size: 0.72rem;
-      padding: 3px 8px;
-      border-radius: 999px;
-      background: rgba(56, 189, 248, 0.15);
-      color: var(--accent);
-      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: var(--muted);
+      font-weight: 500;
     }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
     .status-pill {
-      font-size: 0.8rem;
-      padding: 4px 10px;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 5px 12px;
       border-radius: 999px;
-      background: rgba(251, 191, 36, 0.15);
-      color: var(--amber);
+      background: var(--amber-soft);
+      color: #fcd34d;
+      border: 1px solid rgba(245, 158, 11, 0.3);
     }
-    .status-pill.ready { background: rgba(52, 211, 153, 0.15); color: var(--green); }
+
+    .status-pill.ready {
+      background: var(--emerald-soft);
+      color: #6ee7b7;
+      border-color: rgba(16, 185, 129, 0.32);
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+      animation: pulse 1.6s infinite;
+    }
+
+    .status-pill.ready .status-dot { animation: none; }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.8); }
+    }
+
+    .nav-link {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--muted);
+      text-decoration: none;
+      padding: 6px 11px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      transition: all 0.15s ease;
+    }
+
+    .nav-link:hover {
+      color: var(--text);
+      background: rgba(148, 163, 184, 0.09);
+      border-color: var(--border);
+    }
+
     .toolbar {
       display: flex;
       flex-wrap: wrap;
-      gap: 10px;
-      padding: 12px 24px;
-      border-bottom: 1px solid var(--border);
+      justify-content: space-between;
       align-items: center;
+      gap: 12px;
+      padding: 14px 28px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(13, 19, 33, 0.55);
     }
-    select, button, input[type="number"] {
-      background: var(--panel);
-      color: var(--text);
+
+    .preset-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .preset-label {
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-right: 4px;
+    }
+
+    .preset-pill {
+      background: rgba(15, 23, 42, 0.85);
+      color: #cbd5e1;
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 7px 12px;
-      font-size: 0.88rem;
+      border-radius: 999px;
+      padding: 6px 13px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
     }
-    button { cursor: pointer; font-weight: 600; transition: opacity 0.15s; }
-    button:disabled { opacity: 0.45; cursor: not-allowed; }
-    button.primary { background: var(--accent); color: #0b1120; border-color: var(--accent); }
-    button.fix { background: var(--green); color: #0b1120; border-color: var(--green); }
+
+    .preset-pill:hover {
+      border-color: var(--border-hover);
+      color: #fff;
+    }
+
+    .preset-pill.active {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: var(--cyan);
+      color: #e0f2fe;
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.18);
+    }
+
+    .controls-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .field-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface-solid);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 4px 10px;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .field-chip select, .field-chip input {
+      background: transparent;
+      color: var(--text);
+      border: 0;
+      font-family: inherit;
+      font-size: 0.82rem;
+      font-weight: 600;
+      outline: none;
+    }
+
+    .field-chip select option { background: #0d1321; color: var(--text); }
+
+    button.btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      border-radius: 9px;
+      padding: 8px 16px;
+      font-family: inherit;
+      font-size: 0.84rem;
+      font-weight: 700;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: all 0.16s ease;
+    }
+
+    button.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    button.btn-primary {
+      background: linear-gradient(135deg, #38bdf8 0%, #6366f1 100%);
+      color: #060913;
+      box-shadow: 0 4px 16px rgba(56, 189, 248, 0.28);
+    }
+
+    button.btn-primary:hover:not(:disabled) {
+      transform: translateY(-1px);
+      box-shadow: 0 6px 22px rgba(56, 189, 248, 0.42);
+    }
+
+    button.btn-fix {
+      background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+      color: #03150e;
+      box-shadow: 0 4px 16px rgba(16, 185, 129, 0.25);
+    }
+
+    button.btn-fix:hover:not(:disabled) {
+      transform: translateY(-1px);
+      box-shadow: 0 6px 22px rgba(16, 185, 129, 0.40);
+    }
+
     .grid {
       display: grid;
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      gap: 16px;
-      padding: 16px 24px;
+      gap: 18px;
+      padding: 18px 28px 24px;
+      max-width: 1680px;
+      margin: 0 auto;
     }
+
     .grid > *, .card { min-width: 0; }
-    @media (max-width: 960px) { .grid { grid-template-columns: minmax(0, 1fr); } }
-    .card {
-      background: var(--panel);
+    @media (max-width: 1024px) { .grid { grid-template-columns: minmax(0, 1fr); padding: 14px; } }
+
+    .col-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-width: 0;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    @media (max-width: 640px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+    .kpi-card {
+      background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 12px;
+      padding: 12px 14px;
+      backdrop-filter: blur(8px);
+    }
+
+    .kpi-label {
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    .kpi-value {
+      font-size: 1.25rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    .kpi-sub {
+      font-size: 0.7rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .kpi-pass { color: var(--emerald); }
+    .kpi-fail { color: var(--rose); }
+    .kpi-warn { color: var(--amber); }
+    .kpi-savings { color: #34d399; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
       overflow: hidden;
       display: flex;
       flex-direction: column;
+      backdrop-filter: blur(10px);
+      transition: border-color 0.2s ease;
     }
+
+    .card:focus-within { border-color: var(--border-hover); }
+
     .card-header {
-      padding: 10px 14px;
+      padding: 11px 16px;
       border-bottom: 1px solid var(--border);
-      font-size: 0.82rem;
+      font-size: 0.76rem;
       font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.04em;
+      letter-spacing: 0.06em;
       color: var(--muted);
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 10px;
+      background: rgba(15, 23, 42, 0.6);
     }
-    textarea {
-      width: 100%;
-      min-height: 240px;
-      background: #090e1a;
-      color: #f3f4f6;
-      border: 0;
-      padding: 14px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.85rem;
-      line-height: 1.5;
-      resize: vertical;
-      outline: none;
-    }
-    .savings-bar {
-      margin: 12px 14px 0;
-      padding: 10px 14px;
-      border-radius: 8px;
-      background: rgba(52, 211, 153, 0.1);
-      border: 1px solid rgba(52, 211, 153, 0.35);
-      color: var(--green);
-      font-size: 0.88rem;
-      font-weight: 600;
-      display: none;
-    }
-    .findings { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
-    .finding {
-      border-left: 3px solid var(--red);
-      background: #0f172a;
-      border-radius: 8px;
-      padding: 10px 12px;
-      font-size: 0.86rem;
-    }
-    .finding.warning { border-left-color: var(--amber); }
-    .finding-top { display: flex; justify-content: space-between; gap: 8px; font-weight: 700; margin-bottom: 4px; }
-    .finding-fix { color: var(--accent); margin-top: 6px; font-size: 0.82rem; }
-    pre {
-      margin: 0;
-      padding: 14px;
-      background: #090e1a;
-      max-width: 100%;
-      overflow-x: auto;
-      font-size: 0.82rem;
-      line-height: 1.45;
-      color: #d1d5db;
-    }
-    .tab-btns { display: flex; gap: 6px; align-items: center; }
-    .tab-btn {
-      font-size: 0.72rem;
-      padding: 4px 9px;
-      border-radius: 6px;
-      background: #0f172a;
-      color: var(--muted);
-      border: 1px solid var(--border);
+
+    .kbd-hint {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.68rem;
       text-transform: none;
       letter-spacing: 0;
+      color: #64748b;
+      background: rgba(148, 163, 184, 0.1);
+      padding: 2px 7px;
+      border-radius: 5px;
     }
-    .tab-btn.active { background: rgba(56, 189, 248, 0.18); color: var(--accent); border-color: var(--accent); }
-    .md-preview {
-      padding: 14px;
-      background: #090e1a;
+
+    textarea {
+      width: 100%;
+      min-height: 270px;
+      background: var(--editor-bg);
+      color: #e2e8f0;
+      border: 0;
+      padding: 16px;
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: 0.84rem;
-      line-height: 1.5;
-      overflow-x: auto;
+      line-height: 1.6;
+      resize: vertical;
+      outline: none;
+      tab-size: 2;
     }
-    .md-preview h2, .md-preview h3 { margin: 8px 0 6px; color: #f8fafc; }
-    .md-preview h2 { font-size: 1rem; }
-    .md-preview h3 { font-size: 0.9rem; }
-    .md-preview p { margin: 4px 0; }
-    .md-preview code {
-      background: #1e293b;
-      padding: 1px 5px;
-      border-radius: 4px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+    .findings {
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 440px;
+      overflow-y: auto;
+    }
+
+    .finding {
+      border: 1px solid var(--border);
+      border-left: 3.5px solid var(--rose);
+      background: rgba(10, 15, 28, 0.9);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 0.85rem;
+      transition: transform 0.12s ease, border-color 0.15s ease;
+    }
+
+    .finding:hover {
+      border-color: rgba(148, 163, 184, 0.28);
+      transform: translateX(2px);
+    }
+
+    .finding.warning { border-left-color: var(--amber); }
+
+    .finding-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+      flex-wrap: wrap;
+    }
+
+    .rule-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: "JetBrains Mono", monospace;
       font-size: 0.78rem;
+      font-weight: 700;
+      color: #e0f2fe;
+      text-decoration: none;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      padding: 2px 8px;
+      border-radius: 6px;
+    }
+
+    .rule-badge:hover { background: rgba(56, 189, 248, 0.25); }
+
+    .rule-name {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.8rem;
+      margin-left: 4px;
+    }
+
+    .finding-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.74rem;
+      font-weight: 700;
+    }
+
+    .sev-tag {
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: var(--rose-soft);
+      color: #fda4af;
+    }
+
+    .finding.warning .sev-tag {
+      background: var(--amber-soft);
+      color: #fcd34d;
+    }
+
+    .save-tag {
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: var(--emerald-soft);
+      color: #6ee7b7;
+      font-family: "JetBrains Mono", monospace;
+    }
+
+    .finding-msg { color: #e2e8f0; line-height: 1.5; }
+    .finding-fix {
+      color: #7dd3fc;
+      margin-top: 7px;
+      font-size: 0.8rem;
+      line-height: 1.45;
+      background: rgba(56, 189, 248, 0.06);
+      padding: 6px 10px;
+      border-radius: 7px;
+      border: 1px solid rgba(56, 189, 248, 0.14);
+    }
+
+    .tab-btns { display: flex; gap: 6px; align-items: center; }
+
+    .tab-btn {
+      font-family: inherit;
+      font-size: 0.73rem;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 7px;
+      background: rgba(15, 23, 42, 0.9);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .tab-btn:hover { color: var(--text); border-color: var(--border-hover); }
+
+    .tab-btn.active {
+      background: rgba(56, 189, 248, 0.18);
+      color: #e0f2fe;
+      border-color: var(--cyan);
+    }
+
+    .md-preview {
+      padding: 16px;
+      background: var(--editor-bg);
+      font-size: 0.84rem;
+      line-height: 1.55;
+      overflow-x: auto;
+      max-height: 440px;
+      overflow-y: auto;
+    }
+
+    .md-preview h2 { font-size: 1rem; margin: 0 0 8px; color: #f8fafc; }
+    .md-preview h3 { font-size: 0.88rem; margin: 12px 0 6px; color: #bae6fd; }
+    .md-preview p { margin: 5px 0; color: #cbd5e1; }
+    .md-preview a { color: var(--cyan); text-decoration: none; font-weight: 600; }
+    .md-preview a:hover { text-decoration: underline; }
+    .md-preview code {
+      background: rgba(30, 41, 59, 0.9);
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.76rem;
       color: #7dd3fc;
     }
+
     .md-preview table {
       width: 100%;
       border-collapse: collapse;
       margin: 10px 0;
-      font-size: 0.8rem;
+      font-size: 0.79rem;
     }
+
     .md-preview th, .md-preview td {
       border: 1px solid var(--border);
-      padding: 6px 8px;
+      padding: 7px 9px;
       text-align: left;
       vertical-align: top;
     }
-    .md-preview th { background: #0f172a; color: var(--muted); }
-    a { color: var(--accent); text-decoration: none; }
-    .footer-note { padding: 0 24px 20px; color: var(--muted); font-size: 0.8rem; }
+
+    .md-preview th {
+      background: rgba(15, 23, 42, 0.95);
+      color: var(--muted);
+      font-weight: 700;
+      font-size: 0.73rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    pre {
+      margin: 0;
+      padding: 16px;
+      background: var(--editor-bg);
+      max-width: 100%;
+      max-height: 440px;
+      overflow: auto;
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.8rem;
+      line-height: 1.55;
+      color: #cbd5e1;
+    }
+
+    .diff-add { color: #34d399; background: rgba(16, 185, 129, 0.10); display: block; }
+    .diff-del { color: #fb7185; background: rgba(244, 63, 94, 0.10); display: block; }
+    .diff-hunk { color: #38bdf8; display: block; font-weight: 600; }
+
+    .clean-state {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 14px;
+      border-radius: 10px;
+      background: var(--emerald-soft);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: #6ee7b7;
+      font-weight: 600;
+    }
+
+    .footer-note {
+      text-align: center;
+      padding: 6px 24px 24px;
+      color: #64748b;
+      font-size: 0.78rem;
+    }
+
+    .footer-note code {
+      font-family: "JetBrains Mono", monospace;
+      color: var(--cyan);
+      background: rgba(56, 189, 248, 0.1);
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
   </style>
 </head>
 <body>
   <header>
     <div class="brand">
-      <span>bqguard</span>
-      <span class="badge">Zero-Install Browser Playground (Pyodide)</span>
+      <div class="logo-box" aria-hidden="true">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          <path d="m9 12 2 2 4-4"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">bqguard</div>
+        <div class="brand-sub">SQL &amp; dbt FinOps Guardrail · Zero-Install Browser Playground</div>
+      </div>
     </div>
-    <div style="display:flex;align-items:center;gap:12px;">
-      <span id="runtimeStatus" class="status-pill">Loading Python + bqguard in browser...</span>
-      <a href="https://github.com/Ahmed-Gomaa1/bqguard" target="_blank" rel="noopener">GitHub</a>
-      <a href="https://pypi.org/project/bqguard/" target="_blank" rel="noopener">PyPI</a>
+    <div class="header-right">
+      <span id="runtimeStatus" class="status-pill">
+        <span class="status-dot"></span>
+        <span id="runtimeText">Loading Python + bqguard in browser...</span>
+      </span>
+      <a class="nav-link" href="https://github.com/Ahmed-Gomaa1/bqguard" target="_blank" rel="noopener">GitHub</a>
+      <a class="nav-link" href="https://pypi.org/project/bqguard/" target="_blank" rel="noopener">PyPI</a>
+      <a class="nav-link" href="https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules/README.md" target="_blank" rel="noopener">Rule Docs</a>
     </div>
   </header>
 
   <div class="toolbar">
-    <label>Preset:
-      <select id="presetSelect">
-        <option value="bigquery_bad">BigQuery — Expensive Anti-Patterns</option>
-        <option value="bigquery_good">BigQuery — Optimized Clean Query</option>
-        <option value="snowflake_demo">Snowflake — Non-SARGable &amp; UNION</option>
-        <option value="databricks_demo">Databricks SQL — Anti-Patterns</option>
-      </select>
-    </label>
-    <label>Dialect:
-      <select id="dialectSelect">
-        <option value="bigquery">bigquery</option>
-        <option value="snowflake">snowflake</option>
-        <option value="databricks">databricks</option>
-      </select>
-    </label>
-    <label>Runs/mo:
-      <input id="runsInput" type="number" value="30" min="1" style="width:76px;" />
-    </label>
-    <button id="analyzeBtn" class="primary" disabled>Analyze SQL</button>
-    <button id="fixBtn" class="fix" disabled>Surgical Auto-Fix</button>
+    <div class="preset-group" id="presetGroup">
+      <span class="preset-label">Presets</span>
+      <button class="preset-pill active" data-preset="bigquery_bad" type="button">BigQuery · Expensive</button>
+      <button class="preset-pill" data-preset="bigquery_good" type="button">BigQuery · Clean</button>
+      <button class="preset-pill" data-preset="snowflake_demo" type="button">Snowflake</button>
+      <button class="preset-pill" data-preset="databricks_demo" type="button">Databricks SQL</button>
+    </div>
+
+    <div class="controls-group">
+      <label class="field-chip">
+        Dialect
+        <select id="dialectSelect">
+          <option value="bigquery">bigquery</option>
+          <option value="snowflake">snowflake</option>
+          <option value="databricks">databricks</option>
+        </select>
+      </label>
+      <label class="field-chip">
+        Runs/mo
+        <input id="runsInput" type="number" value="720" min="1" style="width:62px;" title="30 = daily, 720 = hourly" />
+      </label>
+      <button id="analyzeBtn" class="btn btn-primary" disabled type="button">Analyze SQL</button>
+      <button id="fixBtn" class="btn btn-fix" disabled type="button">Surgical Auto-Fix</button>
+    </div>
   </div>
 
   <div class="grid">
-    <div style="display:flex;flex-direction:column;gap:16px;">
+    <div class="col-stack">
       <div class="card">
-        <div class="card-header"><span>SQL Query</span></div>
+        <div class="card-header">
+          <span>SQL Query</span>
+          <span class="kbd-hint">Ctrl + Enter to analyze</span>
+        </div>
         <textarea id="sqlInput" spellcheck="false"></textarea>
       </div>
       <div class="card">
-        <div class="card-header"><span>Offline metadata.yaml (zero prod credentials)</span></div>
-        <textarea id="metaInput" style="min-height:170px;" spellcheck="false"></textarea>
+        <div class="card-header">
+          <span>Offline metadata.yaml</span>
+          <span class="kbd-hint">Zero prod credentials</span>
+        </div>
+        <textarea id="metaInput" style="min-height:210px;" spellcheck="false"></textarea>
       </div>
     </div>
 
-    <div style="display:flex;flex-direction:column;gap:16px;">
+    <div class="col-stack">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Status</div>
+          <div id="kpiStatus" class="kpi-value">—</div>
+          <div class="kpi-sub">Gate check</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Errors</div>
+          <div id="kpiErrors" class="kpi-value kpi-fail">0</div>
+          <div class="kpi-sub">Blocking rules</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Warnings</div>
+          <div id="kpiWarnings" class="kpi-value kpi-warn">0</div>
+          <div class="kpi-sub">Advisory rules</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Est. Monthly Savings</div>
+          <div id="kpiSavings" class="kpi-value kpi-savings">$0</div>
+          <div id="kpiSavingsSub" class="kpi-sub">~$0/run</div>
+        </div>
+      </div>
+
       <div class="card">
         <div class="card-header">
           <span>FinOps Findings</span>
-          <span id="summaryBadge"></span>
+          <span id="summaryBadge" class="kbd-hint">Waiting...</span>
         </div>
-        <div id="savingsBar" class="savings-bar"></div>
         <div id="findingsList" class="findings">
-          <div style="color:var(--muted);">Waiting for Pyodide runtime to finish loading...</div>
+          <div style="color:var(--muted);font-size:0.86rem;">Loading Pyodide WebAssembly runtime...</div>
         </div>
       </div>
 
@@ -263,19 +716,20 @@
           </div>
         </div>
         <div id="mdPreview" class="md-preview">Click "Analyze SQL" or "Surgical Auto-Fix" once the runtime is ready.</div>
-        <pre id="diffOutput" style="display:none;">Click "Analyze SQL" or "Surgical Auto-Fix" once the runtime is ready.</pre>
+        <pre id="diffOutput" style="display:none;"></pre>
       </div>
     </div>
   </div>
 
   <div class="footer-note">
-    Runs 100% locally in your browser via WebAssembly (Pyodide). No SQL or metadata ever leaves your machine.
+    Runs 100% locally in your browser via WebAssembly (Pyodide) — no SQL or metadata ever leaves your machine. Install locally with <code>pip install bqguard</code>.
   </div>
 
   <script>
     const PRESETS = {
       bigquery_bad: {
         dialect: "bigquery",
+        runs: 720,
         sql: `-- Expensive hourly BigQuery query (~$20k/mo if unfixed!)
 WITH sorted_events AS (
   SELECT
@@ -300,6 +754,7 @@ tables:
     partition_column: event_timestamp
     partition_data_type: TIMESTAMP
     cluster_columns: [country_code, event_name]
+    columns: [event_id, user_id, event_timestamp, country_code, event_name, payload_json, raw_headers]
     column_sizes_gb:
       payload_json: 2100.0
       raw_headers: 1200.0
@@ -313,6 +768,7 @@ tables:
       },
       bigquery_good: {
         dialect: "bigquery",
+        runs: 30,
         sql: `SELECT
   e.event_id,
   e.user_id,
@@ -331,6 +787,7 @@ tables:
       },
       snowflake_demo: {
         dialect: "snowflake",
+        runs: 30,
         sql: `SELECT *
 FROM PROD_DW.ANALYTICS.EVENTS
 WHERE TO_DATE(EVENT_TS) = '2026-12-03'
@@ -350,6 +807,7 @@ tables:
       },
       databricks_demo: {
         dialect: "databricks",
+        runs: 30,
         sql: `SELECT *
 FROM main.lakehouse.clickstream
 WHERE YEAR(event_time) = 2026
@@ -366,26 +824,63 @@ tables:
     const sqlInput = document.getElementById("sqlInput");
     const metaInput = document.getElementById("metaInput");
     const dialectSelect = document.getElementById("dialectSelect");
-    const presetSelect = document.getElementById("presetSelect");
     const runsInput = document.getElementById("runsInput");
     const analyzeBtn = document.getElementById("analyzeBtn");
     const fixBtn = document.getElementById("fixBtn");
     const statusEl = document.getElementById("runtimeStatus");
+    const runtimeText = document.getElementById("runtimeText");
     const findingsList = document.getElementById("findingsList");
     const diffOutput = document.getElementById("diffOutput");
-    const savingsBar = document.getElementById("savingsBar");
+    const mdPreview = document.getElementById("mdPreview");
     const summaryBadge = document.getElementById("summaryBadge");
+    const kpiStatus = document.getElementById("kpiStatus");
+    const kpiErrors = document.getElementById("kpiErrors");
+    const kpiWarnings = document.getElementById("kpiWarnings");
+    const kpiSavings = document.getElementById("kpiSavings");
+    const kpiSavingsSub = document.getElementById("kpiSavingsSub");
+    const tabPreview = document.getElementById("tabPreview");
+    const tabRaw = document.getElementById("tabRaw");
+    const copyMdBtn = document.getElementById("copyMdBtn");
+    const presetButtons = Array.from(document.querySelectorAll(".preset-pill"));
+
+    let lastRawText = "";
 
     function applyPreset(name) {
       const p = PRESETS[name] || PRESETS.bigquery_bad;
       sqlInput.value = p.sql;
       metaInput.value = p.meta;
       dialectSelect.value = p.dialect;
+      runsInput.value = String(p.runs || 30);
+      presetButtons.forEach(btn => btn.classList.toggle("active", btn.dataset.preset === name));
     }
+
     applyPreset("bigquery_bad");
-    presetSelect.addEventListener("change", () => {
-      applyPreset(presetSelect.value);
-      if (window._pyReady) runAnalyze();
+    presetButtons.forEach(btn => {
+      btn.addEventListener("click", () => {
+        applyPreset(btn.dataset.preset);
+        if (window._pyReady) {
+          setTab("preview");
+          runAnalyze();
+        }
+      });
+    });
+
+    function setTab(mode) {
+      const showPreview = mode === "preview";
+      mdPreview.style.display = showPreview ? "block" : "none";
+      diffOutput.style.display = showPreview ? "none" : "block";
+      tabPreview.classList.toggle("active", showPreview);
+      tabRaw.classList.toggle("active", !showPreview);
+    }
+
+    tabPreview.addEventListener("click", () => setTab("preview"));
+    tabRaw.addEventListener("click", () => setTab("raw"));
+    copyMdBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(lastRawText);
+        copyMdBtn.textContent = "Copied!";
+        setTimeout(() => { copyMdBtn.textContent = "Copy"; }, 1200);
+      } catch (_) {}
     });
 
     let pyodide = null;
@@ -394,7 +889,7 @@ tables:
       try {
         pyodide = await loadPyodide();
         await pyodide.loadPackage(["micropip", "pydantic", "pyyaml"]);
-        statusEl.textContent = "Installing bqguard from PyPI...";
+        runtimeText.textContent = "Installing bqguard from PyPI...";
         await pyodide.runPythonAsync(`
 import micropip
 await micropip.install("bqguard")
@@ -439,13 +934,13 @@ def bqg_fix(sql, meta_yaml, dialect):
     })
         `);
         window._pyReady = true;
-        statusEl.textContent = "Ready (bqguard running in WebAssembly)";
+        runtimeText.textContent = "Ready · WebAssembly Python";
         statusEl.classList.add("ready");
         analyzeBtn.disabled = false;
         fixBtn.disabled = false;
         runAnalyze();
       } catch (err) {
-        statusEl.textContent = "Failed to load Pyodide: " + err;
+        runtimeText.textContent = "Failed to load Pyodide: " + err;
       }
     }
 
@@ -453,27 +948,12 @@ def bqg_fix(sql, meta_yaml, dialect):
       return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
 
-    const mdPreview = document.getElementById("mdPreview");
-    const tabPreview = document.getElementById("tabPreview");
-    const tabRaw = document.getElementById("tabRaw");
-    const copyMdBtn = document.getElementById("copyMdBtn");
-
-    function setTab(mode) {
-      const showPreview = mode === "preview";
-      mdPreview.style.display = showPreview ? "block" : "none";
-      diffOutput.style.display = showPreview ? "none" : "block";
-      tabPreview.classList.toggle("active", showPreview);
-      tabRaw.classList.toggle("active", !showPreview);
+    function formatMoney(n) {
+      if (n >= 1000) return "$" + Math.round(n).toLocaleString();
+      if (n >= 1) return "$" + n.toFixed(2);
+      if (n > 0) return "$" + n.toFixed(4);
+      return "$0";
     }
-    tabPreview.addEventListener("click", () => setTab("preview"));
-    tabRaw.addEventListener("click", () => setTab("raw"));
-    copyMdBtn.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(diffOutput.textContent || "");
-        copyMdBtn.textContent = "Copied!";
-        setTimeout(() => { copyMdBtn.textContent = "Copy"; }, 1200);
-      } catch (_) {}
-    });
 
     function renderInlineMd(raw) {
       let s = escapeHtml(raw);
@@ -505,7 +985,7 @@ def bqg_fix(sql, meta_yaml, dialect):
         if (line.trim().startsWith("```")) {
           closeTable();
           if (!inCode) { inCode = true; codeBuf = []; }
-          else { out.push(`<pre>${escapeHtml(codeBuf.join("\n"))}</pre>`); inCode = false; }
+          else { out.push(`<pre>${renderColoredDiff(codeBuf.join("\n"))}</pre>`); inCode = false; }
           continue;
         }
         if (inCode) { codeBuf.push(line); continue; }
@@ -530,6 +1010,16 @@ def bqg_fix(sql, meta_yaml, dialect):
       return out.join("");
     }
 
+    function renderColoredDiff(text) {
+      return text.split("\n").map(line => {
+        const esc = escapeHtml(line);
+        if (line.startsWith("+") && !line.startsWith("+++")) return `<span class="diff-add">${esc}</span>`;
+        if (line.startsWith("-") && !line.startsWith("---")) return `<span class="diff-del">${esc}</span>`;
+        if (line.startsWith("@@")) return `<span class="diff-hunk">${esc}</span>`;
+        return esc;
+      }).join("\n");
+    }
+
     function runAnalyze(keepRawTab = false) {
       pyodide.globals.set("_sql", sqlInput.value);
       pyodide.globals.set("_meta", metaInput.value);
@@ -538,33 +1028,51 @@ def bqg_fix(sql, meta_yaml, dialect):
       const raw = pyodide.runPython("bqg_analyze(_sql, _meta, _dialect, _runs)");
       const data = JSON.parse(raw);
 
-      summaryBadge.textContent = `${data.errors} error(s) · ${data.warnings} warning(s)`;
-      if (data.savings_run > 0) {
-        savingsBar.style.display = "block";
-        savingsBar.textContent = `Est. Potential Savings: ~$${data.savings_run.toFixed(2)} / run (~$${data.savings_month.toLocaleString()} / month at ${data.runs_per_month} runs/mo)`;
-      } else {
-        savingsBar.style.display = "none";
-      }
+      kpiStatus.textContent = data.passed ? "PASS" : "FAIL";
+      kpiStatus.className = "kpi-value " + (data.passed ? "kpi-pass" : "kpi-fail");
+      kpiErrors.textContent = String(data.errors);
+      kpiWarnings.textContent = String(data.warnings);
+      kpiSavings.textContent = formatMoney(data.savings_month || 0);
+      kpiSavingsSub.textContent = data.savings_run > 0
+        ? `~${formatMoney(data.savings_run)}/run · ${data.runs_per_month}/mo`
+        : "No estimated waste";
+
+      summaryBadge.textContent = `${data.findings.length} finding(s)`;
 
       if (data.parse_error) {
         findingsList.innerHTML = `<div class="finding"><strong>Parse Error:</strong> ${escapeHtml(data.parse_error)}</div>`;
       } else if (!data.findings.length) {
-        findingsList.innerHTML = `<div style="color:var(--green);font-weight:600;">No cost or performance issues detected!</div>`;
+        findingsList.innerHTML = `<div class="clean-state">✓ Clean query — zero FinOps or partition-pruning issues detected!</div>`;
       } else {
-        findingsList.innerHTML = data.findings.map(f => `
-          <div class="finding ${f.severity}">
-            <div class="finding-top">
-              <span>${escapeHtml(f.rule_id)} (${escapeHtml(f.rule_name)})</span>
-              <span>Line ${f.line ?? "-"} · ${escapeHtml(f.severity).toUpperCase()}</span>
+        findingsList.innerHTML = data.findings.map(f => {
+          const ruleUrl = `https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules/${encodeURIComponent(f.rule_id)}.md`;
+          const savePill = (f.estimated_savings_per_run_usd && f.estimated_savings_per_run_usd > 0)
+            ? `<span class="save-tag">-${formatMoney(f.estimated_savings_per_run_usd)}/run</span>`
+            : "";
+          return `
+            <div class="finding ${escapeHtml(f.severity)}">
+              <div class="finding-top">
+                <div>
+                  <a class="rule-badge" href="${ruleUrl}" target="_blank" rel="noopener">${escapeHtml(f.rule_id)}</a>
+                  <span class="rule-name">${escapeHtml(f.rule_name)}</span>
+                </div>
+                <div class="finding-meta">
+                  ${savePill}
+                  <span style="color:var(--muted);">Line ${f.line ?? "-"}</span>
+                  <span class="sev-tag">${escapeHtml(f.severity).toUpperCase()}</span>
+                </div>
+              </div>
+              <div class="finding-msg">${renderInlineMd(f.message)}</div>
+              <div class="finding-fix"><strong>Fix:</strong> ${renderInlineMd(f.suggestion)}</div>
             </div>
-            <div>${escapeHtml(f.message)}</div>
-            <div class="finding-fix">Fix: ${escapeHtml(f.suggestion)}</div>
-          </div>
-        `).join("");
+          `;
+        }).join("");
       }
+
       mdPreview.innerHTML = renderSimpleMarkdown(data.markdown);
       if (!keepRawTab) {
-        diffOutput.textContent = data.markdown;
+        lastRawText = data.markdown;
+        diffOutput.innerHTML = escapeHtml(data.markdown);
       }
     }
 
@@ -576,17 +1084,30 @@ def bqg_fix(sql, meta_yaml, dialect):
       const data = JSON.parse(raw);
       if (data.changed) {
         sqlInput.value = data.fixed_sql;
-        diffOutput.textContent = `Strategy: ${data.strategy}\nChanges:\n- ${data.changes.join("\n- ")}\n\n${data.diff}`;
+        const diffText = `Strategy: ${data.strategy}\nChanges:\n- ${data.changes.join("\n- ")}\n\n${data.diff}`;
+        lastRawText = diffText;
+        diffOutput.innerHTML = renderColoredDiff(diffText);
         setTab("raw");
         runAnalyze(true);
       } else {
-        diffOutput.textContent = "No auto-fixable BQ003 or BQ005 issues found.";
+        lastRawText = "No auto-fixable BQ003 or BQ005 issues found.";
+        diffOutput.textContent = lastRawText;
         setTab("raw");
       }
     }
 
     analyzeBtn.addEventListener("click", () => { setTab("preview"); runAnalyze(); });
     fixBtn.addEventListener("click", runFix);
+    [sqlInput, metaInput].forEach(el => {
+      el.addEventListener("keydown", e => {
+        if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && window._pyReady) {
+          e.preventDefault();
+          setTab("preview");
+          runAnalyze();
+        }
+      });
+    });
+
     initRuntime();
   </script>
 </body>
