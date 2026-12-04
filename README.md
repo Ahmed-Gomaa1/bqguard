@@ -1,5 +1,5 @@
 <p align="left">
-  <img src="docs/assets/logo.svg" alt="bqguard logo" width="48" height="48" align="absmiddle" />
+  <img src="https://raw.githubusercontent.com/Ahmed-Gomaa1/bqguard/main/docs/assets/logo.svg" alt="bqguard logo" width="48" height="48" align="absmiddle" />
   <strong style="font-size: 2rem;"> bqguard</strong>
 </p>
 
@@ -8,7 +8,7 @@
 [![Golden Corpus Precision](https://img.shields.io/badge/precision-100%25%20(Golden%20Corpus)-brightgreen.svg)](#golden-corpus-accuracy)
 [![Golden Corpus Recall](https://img.shields.io/badge/recall-100%25%20(Golden%20Corpus)-brightgreen.svg)](#golden-corpus-accuracy)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/LICENSE)
 
 **BigQuery-first, metadata-aware SQL & dbt FinOps guardrail** (with Snowflake and Databricks SQL/Delta Lake support) — built for local development, `pre-commit`, GitHub Code Scanning (SARIF), and CI/CD Pull Requests.
 
@@ -16,7 +16,7 @@
 
 Try it right now with zero install: **[Live Online Playground (bqguard.pages.dev)](https://bqguard.pages.dev)**
 
-![bqguard GitHub PR Comment & Surgical Auto-Fix Preview](docs/assets/pr-preview.svg)
+![bqguard GitHub PR Comment & Surgical Auto-Fix Preview](https://raw.githubusercontent.com/Ahmed-Gomaa1/bqguard/main/docs/assets/pr-preview.svg)
 
 `bqguard` is a **preventive, pre-execution guardrail**: it catches expensive analytical SQL anti-patterns and broken partition pruning **before** code merges into production or runs against your warehouse. By default, static checks run completely offline with zero production credentials; optional `--dry-run` cost enforcement uses read-only BigQuery dry-run permissions when explicitly enabled.
 
@@ -128,13 +128,13 @@ Running `bqguard check examples/sql/bad_hourly_checkouts.sql --metadata examples
 
 ## Golden Corpus Accuracy
 
-Every CI run executes a curated Golden Corpus ([tests/test_v5_accuracy_and_rules.py](tests/test_v5_accuracy_and_rules.py)) covering clean queries (small tables, `COUNT(*)`, `UNNEST`, `LIKE 'prefix%'`, `ORDER BY ... LIMIT`, `UNION ALL`) alongside true cost anti-patterns (`BQ001`–`BQ011`):
+Every CI run executes a curated Golden Corpus ([tests/test_v5_accuracy_and_rules.py](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/tests/test_v5_accuracy_and_rules.py)) covering clean queries (small tables, `COUNT(*)`, `UNNEST`, `LIKE 'prefix%'`, `ORDER BY ... LIMIT`, `UNION ALL`) alongside true cost anti-patterns (`BQ001`–`BQ015`):
 
 | Metric | Score | Details |
 | :--- | :---: | :--- |
 | **Precision** | **`100.0%`** | `10` True Positives, **`0` False Positives** across 7 clean queries + 9 anti-pattern queries |
 | **Recall** | **`100.0%`** | `10` True Positives, **`0` False Negatives** |
-| **Regression Suite** | **70+ tests** | Verified across Python `3.10`, `3.11`, `3.12`, and `3.13` on every PR |
+| **Regression Suite** | **75+ tests** | Verified across Python `3.10`, `3.11`, `3.12`, and `3.13` on every PR |
 
 ---
 
@@ -157,7 +157,7 @@ flowchart LR
     SVC --> REP["Reporters: terminal / markdown / json / sarif"]
 ```
 
-For full module responsibilities and design rationale, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+For full module responsibilities and design rationale, see [docs/ARCHITECTURE.md](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/ARCHITECTURE.md).
 
 ---
 
@@ -227,7 +227,7 @@ bqguard ui --port 8765
 | `bqguard explain-snowflake <FILE>` | Analyze Snowflake `EXPLAIN USING JSON` or `TEXT` output for micro-partition pruning efficiency. |
 | `bqguard explain-databricks <FILE>` | Analyze Databricks `DESCRIBE DETAIL` (JSON or text) for Delta Lake small files & Liquid Clustering health. |
 | `bqguard init` | Create starter `bqguard.yaml` and `metadata.yaml` files. |
-| `bqguard rules` | List all built-in rules (`BQ001`–`BQ011`) and mark `[auto-fix]` capabilities. |
+| `bqguard rules` | List all built-in rules (`BQ001`–`BQ015`) and mark `[auto-fix]` capabilities. |
 | `bqguard ui` | Launch the local interactive SQL playground bound to `127.0.0.1`. |
 
 ### Key `bqguard check` Options
@@ -281,6 +281,10 @@ rules:
   BQ009: warning
   BQ010: error
   BQ011: warning
+  BQ012: warning
+  BQ013: warning
+  BQ014: warning
+  BQ015: error
 
 cost:
   price_per_tb_usd: 6.25
@@ -288,6 +292,7 @@ cost:
   max_cost_usd: 5.0
   warn_cost_usd: 1.0
   # max_gb_scanned: 500
+  # max_pr_monthly_increase_usd: 50.0
 ```
 
 ### `metadata.yaml` (Offline Metadata Snapshot)
@@ -339,25 +344,25 @@ SELECT event_id FROM table_b
 
 ## Built-in Rules
 
-See the full [Rules Reference](docs/rules/README.md) for bad/good SQL examples, false-positive safeguards, and suppression guides for every rule.
+See the full [Rules Reference](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules/README.md) for bad/good SQL examples, false-positive safeguards, and suppression guides for every rule.
 
 | Rule | Name | Default | Auto-Fix | Description & False-Positive Safeguards |
 | :--- | :--- | :---: | :---: | :--- |
-| [**`BQ001`**](docs/rules/BQ001.md) | `no-select-star` | `error` | — | Flags `SELECT *` on large columnar tables. Ignores `COUNT(*)`, skips tables `< min_table_size_gb`, and downgrades to `warning` when table size is unknown. |
-| [**`BQ002`**](docs/rules/BQ002.md) | `missing-partition-filter` | `error` | — | Flags queries reading large partitioned tables without a `WHERE` filter on the partition column (scope-based CTE lineage, per-instance `UNION ALL` / self-join checks, ignores `JOIN ON`-only references). |
-| [**`BQ003`**](docs/rules/BQ003.md) | `non-sargable-predicate` | `error` | **Yes** | Flags functions, casts, or math wrapping partition/cluster columns (e.g., `EXTRACT(YEAR FROM ts) = 2026`, `DATE(ts) = '...'`, `TO_DATE(...)`). Auto-fix is type-aware and skips timezone-shifted calls. |
-| [**`BQ004`**](docs/rules/BQ004.md) | `cross-join-risk` | `error` | — | Flags unconditioned `CROSS JOIN` / comma joins. Explicitly allows `UNNEST` (BigQuery), `LATERAL FLATTEN` (Snowflake), and `LATERAL VIEW` (Databricks), and skips tiny broadcast tables (`< 10 MB`). |
-| [**`BQ005`**](docs/rules/BQ005.md) | `order-by-without-limit-in-cte` | `warning` | **Yes** | Flags wasted `ORDER BY` without `LIMIT` inside CTEs or subqueries (does not touch window `OVER (... ORDER BY ...)` or `ARRAY_AGG`). |
-| [**`BQ006`**](docs/rules/BQ006.md) | `union-distinct-cost` | `warning` | — | Flags `UNION DISTINCT` (BigQuery) / `UNION` (Snowflake, Databricks) where `UNION ALL` avoids expensive distributed deduplication. |
-| [**`BQ007`**](docs/rules/BQ007.md) | `leading-wildcard-like` | `warning` | — | Flags leading wildcard `LIKE '%...'` patterns on clustered or large (`>= 100 GB`) table columns. |
-| [**`BQ008`**](docs/rules/BQ008.md) | `cost-threshold-exceeded` | `error` | — | Flags queries whose free BigQuery Dry Run estimate exceeds `max_cost_usd`, `max_gb_scanned`, or `warn_cost_usd`. |
-| [**`BQ009`**](docs/rules/BQ009.md) | `limit-does-not-reduce-scan` | `warning` | — | Warns when `LIMIT` is used on a large table without a `WHERE` filter (`LIMIT` does not reduce bytes billed in BigQuery). |
-| [**`BQ010`**](docs/rules/BQ010.md) | `dbt-incremental-missing-guard` | `error` | — | Flags `dbt` models configured as `materialized='incremental'` that omit an `is_incremental()` guard. |
-| [**`BQ011`**](docs/rules/BQ011.md) | `repeated-cte-scan` | `warning` | — | Warns when a CTE reading a large table is referenced multiple times (BigQuery may re-evaluate it per reference). |
-| [**`BQ012`**](docs/rules/BQ012.md) | `unnecessary-select-distinct` | `warning` | — | Warns on redundant `SELECT DISTINCT` with `GROUP BY` or expensive `SELECT DISTINCT *` on large tables. |
-| [**`BQ013`**](docs/rules/BQ013.md) | `unclustered-or-mismatched-join` | `warning` | — | Warns on `CAST`/function-wrapped JOIN keys or large-table JOINs bypassing declared `cluster_columns`. |
-| [**`BQ014`**](docs/rules/BQ014.md) | `repeated-subquery-scan` | `warning` | — | Warns when an identical subquery reading a large table is duplicated 2+ times in one query. |
-| [**`BQ015`**](docs/rules/BQ015.md) | `dbt-hardcoded-full-refresh` | `error` | — | Flags `dbt` models that hardcode `full_refresh=true` inside `{{ config(...) }}`, silently forcing full rebuilds. |
+| [**`BQ001`**](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules/BQ001.md) | `no-select-star` | `error` | — | Flags `SELECT *` on large columnar tables. Ignores `COUNT(*)`, skips tables `< min_table_size_gb`, and downgrades to `warning` when table size is unknown. |
+| [**`BQ002`**](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules/BQ002.md) | `missing-partition-filter` | `error` | — | Flags queries reading large partitioned tables without a `WHERE` filter on the partition column (scope-based CTE lineage, per-instance `UNION ALL` / self-join checks, ignores `JOIN ON`-only references). |
+| [**`BQ003`**](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules/BQ003.md) | `non-sargable-predicate` | `error` | **Yes** | Flags functions, casts, or math wrapping partition/cluster columns (e.g., `EXTRACT(YEAR FROM ts) = 2026`, `DATE(ts) = '...'`, `TO_DATE(...)`). Auto-fix is type-aware and skips timezone-shifted calls. |
+| [**`BQ004`**](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules/BQ004.md) | `cross-join-risk` | `error` | — | Flags unconditioned `CROSS JOIN` / comma joins. Explicitly allows `UNNEST` (BigQuery), `LATERAL FLATTEN` (Snowflake), and `LATERAL VIEW` (Databricks), and skips tiny broadcast tables (`< 10 MB`). |
+| [**`BQ005`**](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules/BQ005.md) | `order-by-without-limit-in-cte` | `warning` | **Yes** | Flags wasted `ORDER BY` without `LIMIT` inside CTEs or subqueries (does not touch window `OVER (... ORDER BY ...)` or `ARRAY_AGG`). |
+| [**`BQ006`**](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules/BQ006.md) | `union-distinct-cost` | `warning` | — | Flags `UNION DISTINCT` (BigQuery) / `UNION` (Snowflake, Databricks) where `UNION ALL` avoids expensive distributed deduplication. |
+| [**`BQ007`**](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules/BQ007.md) | `leading-wildcard-like` | `warning` | — | Flags leading wildcard `LIKE '%...'` patterns on clustered or large (`>= 100 GB`) table columns. |
+| [**`BQ008`**](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules/BQ008.md) | `cost-threshold-exceeded` | `error` | — | Flags queries whose free BigQuery Dry Run estimate exceeds `max_cost_usd`, `max_gb_scanned`, or `warn_cost_usd`. |
+| [**`BQ009`**](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules/BQ009.md) | `limit-does-not-reduce-scan` | `warning` | — | Warns when `LIMIT` is used on a large table without a `WHERE` filter (`LIMIT` does not reduce bytes billed in BigQuery). |
+| [**`BQ010`**](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules/BQ010.md) | `dbt-incremental-missing-guard` | `error` | — | Flags `dbt` models configured as `materialized='incremental'` that omit an `is_incremental()` guard. |
+| [**`BQ011`**](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules/BQ011.md) | `repeated-cte-scan` | `warning` | — | Warns when a CTE reading a large table is referenced multiple times (BigQuery may re-evaluate it per reference). |
+| [**`BQ012`**](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules/BQ012.md) | `unnecessary-select-distinct` | `warning` | — | Warns on redundant `SELECT DISTINCT` with `GROUP BY` or expensive `SELECT DISTINCT *` on large tables. |
+| [**`BQ013`**](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules/BQ013.md) | `unclustered-or-mismatched-join` | `warning` | — | Warns on `CAST`/function-wrapped JOIN keys or large-table JOINs bypassing declared `cluster_columns`. |
+| [**`BQ014`**](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules/BQ014.md) | `repeated-subquery-scan` | `warning` | — | Warns when an identical subquery reading a large table is duplicated 2+ times in one query. |
+| [**`BQ015`**](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules/BQ015.md) | `dbt-hardcoded-full-refresh` | `error` | — | Flags `dbt` models that hardcode `full_refresh=true` inside `{{ config(...) }}`, silently forcing full rebuilds. |
 
 ---
 
@@ -367,7 +372,7 @@ See the full [Rules Reference](docs/rules/README.md) for bad/good SQL examples, 
 
 | Capability | BigQuery | Snowflake | Databricks SQL |
 | :--- | :---: | :---: | :---: |
-| Static AST rules (`BQ001`–`BQ011`, excl. `BQ008`) | Full | Full | Full |
+| Static AST rules (`BQ001`–`BQ015`, excl. `BQ008`) | Full | Full | Full |
 | Idiomatic array/table expansion allowed | `UNNEST` | `LATERAL FLATTEN` | `LATERAL VIEW EXPLODE` |
 | Surgical Auto-Fix (`BQ003`, `BQ005`) | Full | Full (`TO_DATE`, `YEAR`) | Full (`YEAR`, `DATE`) |
 | Offline Metadata Snapshot + Per-Column Sizes + TTL | Full | Full | Full |
@@ -397,7 +402,7 @@ Drop `bqguard` into any Pull Request workflow in a few lines:
     output: bqguard-report.md
 ```
 
-A full PR-commenting workflow is also included in [.github/workflows/bqguard-pr.yml](.github/workflows/bqguard-pr.yml).
+A full PR-commenting workflow is also included in [.github/workflows/bqguard-pr.yml](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/.github/workflows/bqguard-pr.yml).
 
 ### 2. GitHub Code Scanning (SARIF 2.1.0)
 Upload SARIF findings directly to GitHub's **Security / Files changed** annotations:
@@ -467,14 +472,14 @@ bqguard ui --port 8765
 ## Development & Testing
 
 ```bash
-# Run the full test suite (75 tests covering BQ001-BQ015, confidence scoring, warehouse adapters, Snowflake EXPLAIN, Databricks Delta health, JOBS spend ranking, PR cost diff & monthly budget gate, GitHub suggestions, surgical patching, dbt, git, baseline, SARIF, Golden Corpus, and Web UI)
+# Run the full test suite (76 tests covering BQ001-BQ015, confidence scoring, warehouse adapters, Snowflake EXPLAIN, Databricks Delta health, JOBS spend ranking, PR cost diff & monthly budget gate, GitHub suggestions, surgical patching, dbt, git, baseline, SARIF, Golden Corpus, and Web UI)
 pytest -v
 ```
 
-CI runs automatically via [.github/workflows/ci.yml](.github/workflows/ci.yml) across Python `3.10`, `3.11`, `3.12`, and `3.13`.
+CI runs automatically via [.github/workflows/ci.yml](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/.github/workflows/ci.yml) across Python `3.10`, `3.11`, `3.12`, and `3.13`.
 
 ---
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/LICENSE).
