@@ -693,9 +693,8 @@
     <div class="header-right">
       <span id="runtimeStatus" class="status-pill ready">
         <span class="status-dot"></span>
-        <span id="runtimeText">Ready · Instant Engine</span>
+        <span id="runtimeText">100% Client-Side</span>
       </span>
-      <button id="loadPyBtn" class="theme-toggle" type="button" title="Optional: load full Python sqlglot AST engine in WebAssembly (~20 MB)">Full Python AST</button>
       <button id="themeToggle" class="theme-toggle" type="button" title="Switch between White Light and Midnight Blue themes">Midnight Blue</button>
       <a class="nav-link" href="https://github.com/Ahmed-Gomaa1/bqguard" target="_blank" rel="noopener">GitHub</a>
       <a class="nav-link" href="https://pypi.org/project/bqguard/" target="_blank" rel="noopener">PyPI</a>
@@ -850,7 +849,10 @@
     </div>
     <div class="footer-bottom">
       <span>© 2026 bqguard · MIT License</span>
-      <span>100% Client-Side · Zero Server Storage · BigQuery · Snowflake · Databricks</span>
+      <span style="display:inline-flex;align-items:center;gap:12px;flex-wrap:wrap;">
+        <span>BigQuery · Snowflake · Databricks</span>
+        <button id="loadPyBtn" class="tab-btn" type="button" title="Optional: load full Python sqlglot AST engine in WebAssembly (~20 MB)">Deep Python AST</button>
+      </span>
     </div>
   </footer>
 
