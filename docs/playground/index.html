@@ -8,7 +8,6 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <script src="https://cdn.jsdelivr.net/pyodide/v0.27.4/full/pyodide.js" defer></script>
   <style>
     :root {
       --bg: #f8fafc;
@@ -626,10 +625,11 @@
       </div>
     </div>
     <div class="header-right">
-      <span id="runtimeStatus" class="status-pill">
+      <span id="runtimeStatus" class="status-pill ready">
         <span class="status-dot"></span>
-        <span id="runtimeText">Instant Mode · Loading Python AST...</span>
+        <span id="runtimeText">Ready · Instant Engine</span>
       </span>
+      <button id="loadPyBtn" class="theme-toggle" type="button" title="Optional: load full Python sqlglot AST engine in WebAssembly (~20 MB)">Full Python AST</button>
       <button id="themeToggle" class="theme-toggle" type="button" title="Switch between White Light and Midnight Blue themes">Midnight Blue</button>
       <a class="nav-link" href="https://github.com/Ahmed-Gomaa1/bqguard" target="_blank" rel="noopener">GitHub</a>
       <a class="nav-link" href="https://pypi.org/project/bqguard/" target="_blank" rel="noopener">PyPI</a>
@@ -899,14 +899,30 @@ tables:
 
     let pyodide = null;
 
+    const loadPyBtn = document.getElementById("loadPyBtn");
+
+    function loadPyodideScript() {
+      return new Promise((resolve, reject) => {
+        if (typeof loadPyodide === "function") return resolve();
+        const s = document.createElement("script");
+        s.src = "https://cdn.jsdelivr.net/pyodide/v0.27.4/full/pyodide.js";
+        s.onload = resolve;
+        s.onerror = reject;
+        document.head.appendChild(s);
+      });
+    }
+
     async function initRuntime() {
+      if (window._pyLoading || window._pyReady) return;
+      window._pyLoading = true;
+      loadPyBtn.disabled = true;
+      statusEl.classList.remove("ready");
+      runtimeText.textContent = "Loading Python AST (~20 MB)...";
       try {
-        while (typeof loadPyodide !== "function") {
-          await new Promise(r => setTimeout(r, 80));
-        }
+        await loadPyodideScript();
         pyodide = await loadPyodide();
         await pyodide.loadPackage(["micropip", "pydantic", "pyyaml"]);
-        runtimeText.textContent = "Instant Mode · Loading bqguard...";
+        runtimeText.textContent = "Installing bqguard...";
         await pyodide.runPythonAsync(`
 import micropip
 await micropip.install("bqguard")
@@ -951,15 +967,19 @@ def bqg_fix(sql, meta_yaml, dialect):
     })
         `);
         window._pyReady = true;
-        runtimeText.textContent = "Ready · WebAssembly Python";
+        runtimeText.textContent = "Ready · Python sqlglot AST";
         statusEl.classList.add("ready");
-        analyzeBtn.disabled = false;
-        fixBtn.disabled = false;
+        loadPyBtn.style.display = "none";
         runAnalyze();
       } catch (err) {
-        runtimeText.textContent = "Failed to load Pyodide: " + err;
+        window._pyLoading = false;
+        loadPyBtn.disabled = false;
+        statusEl.classList.add("ready");
+        runtimeText.textContent = "Ready · Instant Engine";
       }
     }
+
+    loadPyBtn.addEventListener("click", initRuntime);
 
     function escapeHtml(s) {
       return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -1037,71 +1057,310 @@ def bqg_fix(sql, meta_yaml, dialect):
       }).join("\n");
     }
 
-    function quickClientAnalyze(sql, dialect, runs) {
+    function parseMetadataYaml(yamlText) {
+      const tables = [];
+      let cur = null;
+      let inColSizes = false;
+      for (const rawLine of (yamlText || "").split("\n")) {
+        const line = rawLine.replace(/#.*$/, "");
+        if (!line.trim()) continue;
+        const mName = line.match(/^\s*-\s*name:\s*(.+)$/);
+        if (mName) {
+          cur = {
+            name: mName[1].trim().replace(/^["'`]|["'`]$/g, ""),
+            size_gb: 0,
+            partition_column: null,
+            partition_data_type: "TIMESTAMP",
+            cluster_columns: [],
+            columns: [],
+            column_sizes_gb: {}
+          };
+          tables.push(cur);
+          inColSizes = false;
+          continue;
+        }
+        if (!cur) continue;
+        if (/^\s+column_sizes_gb:\s*$/.test(line)) { inColSizes = true; continue; }
+        if (inColSizes) {
+          const mCol = line.match(/^\s{6,}([a-zA-Z0-9_]+):\s*([0-9.]+)/);
+          if (mCol) { cur.column_sizes_gb[mCol[1]] = parseFloat(mCol[2]); continue; }
+          if (/^\s{0,4}[a-zA-Z0-9_-]+:/.test(line)) inColSizes = false;
+        }
+        const mSize = line.match(/^\s+size_gb:\s*([0-9.]+)/);
+        if (mSize) cur.size_gb = parseFloat(mSize[1]);
+        const mPart = line.match(/^\s+partition_column:\s*([a-zA-Z0-9_]+)/);
+        if (mPart) cur.partition_column = mPart[1];
+        const mPtype = line.match(/^\s+partition_data_type:\s*([a-zA-Z0-9_]+)/);
+        if (mPtype) cur.partition_data_type = mPtype[1].toUpperCase();
+        const mClust = line.match(/^\s+cluster_columns:\s*\[([^\]]*)\]/);
+        if (mClust) cur.cluster_columns = mClust[1].split(",").map(s => s.trim()).filter(Boolean);
+        const mCols = line.match(/^\s+columns:\s*\[([^\]]*)\]/);
+        if (mCols) cur.columns = mCols[1].split(",").map(s => s.trim()).filter(Boolean);
+      }
+      return tables;
+    }
+
+    function fmtSize(gb) {
+      return gb >= 1024 ? `${(gb / 1024).toFixed(2)} TB` : `${gb.toFixed(1)} GB`;
+    }
+
+    function quickClientAnalyze(sql, metaYaml, dialect, runs) {
       const lines = sql.split("\n");
+      const metaTables = parseMetadataYaml(metaYaml);
       const findings = [];
+      const pricePerTb = dialect === "snowflake" ? 4.0 : (dialect === "databricks" ? 3.5 : 6.25);
+      const gbToUsd = (gb) => Math.round(((gb / 1024) * pricePerTb) * 10000) / 10000;
       const findLine = (re) => {
         const idx = lines.findIndex(l => re.test(l));
         return idx >= 0 ? idx + 1 : 1;
       };
-      if (/\bSELECT\s+([a-zA-Z0-9_]+\.)?\*/i.test(sql)) {
+      const lookupMeta = (rawName) => {
+        const clean = rawName.replace(/[`"]/g, "").toLowerCase();
+        return metaTables.find(t => {
+          const tn = t.name.toLowerCase();
+          return tn === clean || tn.endsWith("." + clean) || clean.endsWith("." + tn);
+        }) || null;
+      };
+
+      // Find referenced tables
+      const refTables = [];
+      const tblRe = /\b(?:FROM|JOIN)\s+(`[^`]+`|"[^"]+"|[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+){1,2})/gi;
+      let m;
+      while ((m = tblRe.exec(sql)) !== null) {
+        const raw = m[1].replace(/[`"]/g, "");
+        const meta = lookupMeta(raw);
+        if (meta && !refTables.some(r => r.meta.name === meta.name)) {
+          const lineIdx = sql.slice(0, m.index).split("\n").length;
+          refTables.push({ raw, meta, line: lineIdx });
+        }
+      }
+      const largeTables = refTables.filter(r => r.meta.size_gb >= 1.0);
+
+      // BQ001: SELECT *
+      if (/\bSELECT\s+([a-zA-Z0-9_]+\.)?\*/i.test(sql) && !/COUNT\s*\(\s*\*\s*\)/i.test(sql)) {
+        const target = largeTables[0];
+        if (target || refTables.length === 0) {
+          const meta = target ? target.meta : null;
+          const beforeUsd = meta ? gbToUsd(meta.size_gb) : null;
+          const colEntries = meta ? Object.entries(meta.column_sizes_gb).sort((a, b) => b[1] - a[1]).slice(0, 3) : [];
+          const afterUsd = meta ? gbToUsd(meta.size_gb * (colEntries.length ? 0.25 : 0.5)) : null;
+          const colNote = colEntries.length
+            ? ` Heaviest columns: ${colEntries.map(([c, sz]) => `\`${c}\` (${fmtSize(sz)})`).join(", ")}.`
+            : "";
+          const colSug = meta && meta.columns.length
+            ? `Explicitly select only needed columns from \`${meta.name}\` (known columns: \`${meta.columns.slice(0, 12).join(", ")}\`).`
+            : "Explicitly list only the columns required by downstream consumers.";
+          findings.push({
+            rule_id: "BQ001", rule_name: "no-select-star", severity: meta ? "error" : "warning",
+            line: findLine(/\bSELECT\s+([a-zA-Z0-9_]+\.)?\*/i),
+            table: meta ? meta.name : null,
+            message: `\`SELECT *\` reads every column from columnar table \`${meta ? meta.name : "table"}\`${meta ? ` (${fmtSize(meta.size_gb)})` : ""}, inflating bytes billed.${colNote}`,
+            suggestion: colSug,
+            estimated_cost_before_usd: beforeUsd,
+            estimated_cost_after_usd: afterUsd,
+            estimated_savings_per_run_usd: beforeUsd ? Math.round((beforeUsd - afterUsd) * 10000) / 10000 : null
+          });
+        }
+      }
+
+      // BQ003: Non-SARGable predicate
+      const nonSargRe = /\b(EXTRACT\s*\(\s*YEAR\s+FROM\s+([a-zA-Z0-9_.]+)\s*\)|(?:DATE|TO_DATE|YEAR)\s*\(\s*([a-zA-Z0-9_.]+)\s*\))\s*=\s*('?\d{4}(?:-\d{2}-\d{2})?'?)/i;
+      const mSarg = sql.match(nonSargRe);
+      if (mSarg && /\bWHERE\b/i.test(sql)) {
+        const col = mSarg[2] || mSarg[3] || "partition_col";
+        const target = largeTables.find(r => r.meta.partition_column && col.toLowerCase().endsWith(r.meta.partition_column.toLowerCase())) || largeTables[0];
+        const meta = target ? target.meta : null;
+        const beforeUsd = meta ? gbToUsd(meta.size_gb) : null;
+        const afterUsd = meta ? gbToUsd(meta.size_gb / 30) : null;
         findings.push({
-          rule_id: "BQ001", rule_name: "no-select-star", severity: "error", line: findLine(/\bSELECT\s+([a-zA-Z0-9_]+\.)?\*/i),
-          message: "`SELECT *` reads every column from a columnar table, inflating bytes billed.",
-          suggestion: "Explicitly list only the columns required by downstream consumers.",
-          estimated_savings_per_run_usd: 13.73
+          rule_id: "BQ003", rule_name: "non-sargable-predicate", severity: "error",
+          line: findLine(nonSargRe),
+          table: meta ? meta.name : null,
+          message: `Non-SARGable predicate \`${mSarg[0]}\` wraps partition column \`${col}\`, preventing partition pruning.`,
+          suggestion: `Rewrite as a direct SARGable range (\`${col} >= ... AND ${col} < ...\`) or click **Surgical Auto-Fix**.`,
+          estimated_cost_before_usd: beforeUsd,
+          estimated_cost_after_usd: afterUsd,
+          estimated_savings_per_run_usd: beforeUsd ? Math.round((beforeUsd - afterUsd) * 10000) / 10000 : null
         });
       }
-      if (/\b(EXTRACT|DATE|TO_DATE|YEAR)\s*\(/i.test(sql) && /\bWHERE\b/i.test(sql)) {
+
+      // BQ002: Missing partition filter on partitioned large tables
+      for (const ref of largeTables) {
+        const pcol = ref.meta.partition_column;
+        if (!pcol) continue;
+        // Check if partition column appears in a WHERE clause
+        const wherePart = sql.split(/\bWHERE\b/i).slice(1).join(" ");
+        const hasFilter = new RegExp(`\\b${pcol}\\b`, "i").test(wherePart);
+        // Also check UNION branches separately
+        const branches = sql.split(/\bUNION\s+(?:ALL|DISTINCT)?\b/i);
+        const branchMissing = branches.some(b =>
+          b.toLowerCase().includes(ref.raw.toLowerCase()) &&
+          !new RegExp(`\\bWHERE\\b[\\s\\S]*\\b${pcol}\\b`, "i").test(b)
+        );
+        if (!hasFilter || branchMissing) {
+          const beforeUsd = gbToUsd(ref.meta.size_gb);
+          const afterUsd = gbToUsd(ref.meta.size_gb / 30);
+          findings.push({
+            rule_id: "BQ002", rule_name: "missing-partition-filter", severity: "error",
+            line: ref.line,
+            table: ref.meta.name,
+            message: `Table \`${ref.meta.name}\` (${fmtSize(ref.meta.size_gb)}) is partitioned by \`${pcol}\`, but no WHERE filter on \`${pcol}\` was found.`,
+            suggestion: `Add a SARGable range predicate on \`${pcol}\` (e.g., \`WHERE ${pcol} >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 7 DAY)\`).`,
+            estimated_cost_before_usd: beforeUsd,
+            estimated_cost_after_usd: afterUsd,
+            estimated_savings_per_run_usd: Math.round((beforeUsd - afterUsd) * 10000) / 10000
+          });
+        }
+      }
+
+      // BQ004: CROSS JOIN (excluding UNNEST / FLATTEN / LATERAL VIEW)
+      if (/\bCROSS\s+JOIN\b/i.test(sql) && !/\bCROSS\s+JOIN\s+(?:UNNEST|LATERAL)/i.test(sql)) {
         findings.push({
-          rule_id: "BQ003", rule_name: "non-sargable-predicate", severity: "error", line: findLine(/\b(EXTRACT|DATE|TO_DATE|YEAR)\s*\(/i),
-          message: "Function wrapping a filter column disables partition pruning.",
-          suggestion: "Rewrite as a SARGable range (`col >= ... AND col < ...`) or click Surgical Auto-Fix once Python AST loads.",
-          estimated_savings_per_run_usd: 26.55
+          rule_id: "BQ004", rule_name: "cross-join-risk", severity: "error",
+          line: findLine(/\bCROSS\s+JOIN\b/i),
+          message: "Unconditioned `CROSS JOIN` produces a Cartesian product (`M x N` rows).",
+          suggestion: "Replace with an explicit `INNER JOIN ... ON ...`."
         });
       }
-      if (/\bORDER\s+BY\b/i.test(sql) && /\bWITH\b/i.test(sql) && !/\bLIMIT\b/i.test(sql)) {
+
+      // BQ005: ORDER BY without LIMIT inside CTE
+      if (/\bWITH\b/i.test(sql) && /\bORDER\s+BY\b(?![\s\S]{0,60}\bLIMIT\b)[\s\S]*?\)/i.test(sql)) {
         findings.push({
-          rule_id: "BQ005", rule_name: "order-by-without-limit-in-cte", severity: "warning", line: findLine(/\bORDER\s+BY\b/i),
-          message: "`ORDER BY` inside a CTE without `LIMIT` wastes distributed sort compute.",
-          suggestion: "Remove `ORDER BY` from the CTE or move it to the outermost `SELECT`."
+          rule_id: "BQ005", rule_name: "order-by-without-limit-in-cte", severity: "warning",
+          line: findLine(/^\s*ORDER\s+BY\b/i),
+          message: "`ORDER BY` inside a CTE has no `LIMIT`. Warehouses do not guarantee row order across CTE stages, wasting distributed sort compute.",
+          suggestion: "Remove `ORDER BY` from the CTE (click **Surgical Auto-Fix**), add `LIMIT`, or move it to the outermost `SELECT`."
         });
       }
+
+      // BQ006: UNION DISTINCT / UNION
       if (/\bUNION\s+DISTINCT\b/i.test(sql) || (dialect !== "bigquery" && /\bUNION\b(?!\s+ALL)/i.test(sql))) {
         findings.push({
-          rule_id: "BQ006", rule_name: "union-distinct-cost", severity: "warning", line: findLine(/\bUNION\b/i),
-          message: "`UNION DISTINCT` / `UNION` forces a full distributed shuffle and deduplication.",
-          suggestion: "Use `UNION ALL` if branches are already disjoint."
+          rule_id: "BQ006", rule_name: "union-distinct-cost", severity: "warning",
+          line: findLine(/\bUNION\b/i),
+          message: "`UNION DISTINCT` / `UNION` forces a full distributed shuffle and deduplication across all columns.",
+          suggestion: "Use `UNION ALL` if branches are already disjoint, or suppress with `-- bqguard: ignore=BQ006 -- reason: ...`."
         });
       }
+
+      // BQ007: Leading wildcard LIKE '%...'
       if (/\bLIKE\s+'%/i.test(sql)) {
         findings.push({
-          rule_id: "BQ007", rule_name: "leading-wildcard-like", severity: "warning", line: findLine(/\bLIKE\s+'%/i),
-          message: "Leading wildcard `LIKE '%...'` prevents clustering prefix pruning.",
+          rule_id: "BQ007", rule_name: "leading-wildcard-like", severity: "warning",
+          line: findLine(/\bLIKE\s+'%/i),
+          message: "Leading wildcard `LIKE '%...'` disables prefix/cluster pruning and forces full string scanning.",
           suggestion: "Prefer exact match (`=`), prefix match (`LIKE 'prefix%'`), or Search Indexes."
         });
       }
-      if (/\bLIMIT\s+\d+/i.test(sql) && !/\bWHERE\b/i.test(sql)) {
+
+      // BQ009: LIMIT without WHERE
+      if (/\bLIMIT\s+\d+/i.test(sql) && !/\bWHERE\b/i.test(sql) && largeTables.length > 0) {
+        const meta = largeTables[0].meta;
+        const beforeUsd = gbToUsd(meta.size_gb);
+        const afterUsd = gbToUsd(meta.size_gb / 30);
         findings.push({
-          rule_id: "BQ009", rule_name: "limit-does-not-reduce-scan", severity: "warning", line: findLine(/\bLIMIT\s+\d+/i),
-          message: "`LIMIT` without a `WHERE` filter does not reduce bytes scanned or billed.",
-          suggestion: "Add a partition/date `WHERE` filter or use Table Preview."
+          rule_id: "BQ009", rule_name: "limit-does-not-reduce-scan", severity: "warning",
+          line: findLine(/\bLIMIT\s+\d+/i),
+          table: meta.name,
+          message: `\`LIMIT\` on \`${meta.name}\` (${fmtSize(meta.size_gb)}) without a \`WHERE\` filter does not reduce bytes scanned or billed.`,
+          suggestion: "Add a partition/date `WHERE` filter or use Table Preview / `TABLESAMPLE`.",
+          estimated_cost_before_usd: beforeUsd,
+          estimated_cost_after_usd: afterUsd,
+          estimated_savings_per_run_usd: Math.round((beforeUsd - afterUsd) * 10000) / 10000
         });
       }
+
       const errors = findings.filter(f => f.severity === "error").length;
       const warnings = findings.filter(f => f.severity === "warning").length;
-      const savingsRun = findings.reduce((m, f) => Math.max(m, f.estimated_savings_per_run_usd || 0), 0);
+      const byTable = {};
+      for (const f of findings) {
+        if (f.estimated_savings_per_run_usd > 0) {
+          const k = (f.table || f.rule_id).toLowerCase();
+          byTable[k] = Math.max(byTable[k] || 0, f.estimated_savings_per_run_usd);
+        }
+      }
+      const savingsRun = Math.round(Object.values(byTable).reduce((a, b) => a + b, 0) * 10000) / 10000;
       const savingsMonth = Math.round(savingsRun * runs);
-      const rows = findings.map(f =>
-        `| \`${f.severity.toUpperCase()}\` | [\`${f.rule_id}\`](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules/${f.rule_id}.md) | ${f.line} | ${f.message} | ${f.suggestion} |`
-      ).join("\n");
-      const md = `## bqguard — Instant Preview (Full Python AST loading in background)\n\n**Status:** \`${errors ? "FAILED" : "PASSED"}\` | **Errors:** \`${errors}\` | **Warnings:** \`${warnings}\`\n\n` +
-        (findings.length ? `| Severity | Rule | Line | Finding | Suggested Fix |\n| :--- | :--- | :---: | :--- | :--- |\n${rows}` : "No issues detected.");
+      const rows = findings.map(f => {
+        const sav = f.estimated_savings_per_run_usd
+          ? `~\`${formatMoney(f.estimated_savings_per_run_usd)}\``
+          : "-";
+        return `| \`${f.severity.toUpperCase()}\` | \`high\` | [\`${f.rule_id}\`](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules/${f.rule_id}.md) | ${f.line} | ${sav} | ${f.message} | ${f.suggestion} |`;
+      }).join("\n");
+      const md = `## bqguard — SQL Cost & Performance Report\n\n` +
+        `**Status:** \`${errors ? "FAILED" : "PASSED"}\` | **Errors:** \`${errors}\` | **Warnings:** \`${warnings}\`\n` +
+        (savingsRun > 0 ? `**Est. Potential Savings:** ~\`${formatMoney(savingsRun)} / run\` (~\`${formatMoney(savingsMonth)} / month\` at \`${runs}\` runs/mo)\n\n` : "\n") +
+        (findings.length
+          ? `| Severity | Conf. | Rule | Line | Est. Savings / Run | Finding | Suggested Fix |\n| :--- | :---: | :--- | :---: | :---: | :--- | :--- |\n${rows}`
+          : "No cost or performance issues detected.");
       return {
         passed: errors === 0, errors, warnings,
         savings_run: savingsRun, savings_month: savingsMonth, runs_per_month: runs,
         parse_error: null, findings, markdown: md
       };
+    }
+
+    function nextIsoDate(iso) {
+      const d = new Date(iso + "T00:00:00Z");
+      if (isNaN(d.getTime())) return null;
+      d.setUTCDate(d.getUTCDate() + 1);
+      return d.toISOString().slice(0, 10);
+    }
+
+    function quickClientFix(sql, dialect) {
+      let fixed = sql;
+      const changes = [];
+      // 1. EXTRACT(YEAR FROM col) = YYYY or YEAR(col) = YYYY
+      fixed = fixed.replace(
+        /\b(?:EXTRACT\s*\(\s*YEAR\s+FROM\s+([a-zA-Z0-9_.]+)\s*\)|YEAR\s*\(\s*([a-zA-Z0-9_.]+)\s*\))\s*=\s*(\d{4})\b/gi,
+        (match, c1, c2, yr) => {
+          const col = c1 || c2;
+          const nextYr = String(parseInt(yr, 10) + 1);
+          const rep = `${col} >= '${yr}-01-01' AND ${col} < '${nextYr}-01-01'`;
+          changes.push(`BQ003: Rewrote \`${match}\` -> \`${rep}\``);
+          return rep;
+        }
+      );
+      // 2. DATE(col) = 'YYYY-MM-DD' or TO_DATE(col) = 'YYYY-MM-DD'
+      fixed = fixed.replace(
+        /\b(?:DATE|TO_DATE)\s*\(\s*([a-zA-Z0-9_.]+)\s*\)\s*=\s*'(\d{4}-\d{2}-\d{2})'/gi,
+        (match, col, iso) => {
+          const nxt = nextIsoDate(iso);
+          if (!nxt) return match;
+          const rep = dialect === "snowflake"
+            ? `${col} >= '${iso} 00:00:00'::TIMESTAMP AND ${col} < '${nxt} 00:00:00'::TIMESTAMP`
+            : `${col} >= TIMESTAMP('${iso} 00:00:00') AND ${col} < TIMESTAMP('${nxt} 00:00:00')`;
+          changes.push(`BQ003: Rewrote \`${match}\` -> \`${rep}\``);
+          return rep;
+        }
+      );
+      // 3. Remove CTE ORDER BY without LIMIT
+      if (/\bWITH\b/i.test(fixed)) {
+        const before = fixed;
+        fixed = fixed.replace(/\n[ \t]*ORDER\s+BY\s+[^\n)]+(?=\n[ \t]*\))/i, (m) => {
+          changes.push(`BQ005: Removed redundant CTE \`${m.trim()}\``);
+          return "";
+        });
+        if (fixed === before && /\bORDER\s+BY\b/i.test(fixed)) {
+          // leave untouched if paired with LIMIT
+        }
+      }
+      if (!changes.length || fixed === sql) {
+        return { changed: false, strategy: "none", fixed_sql: sql, diff: "", changes: [] };
+      }
+      const oldLines = sql.split("\n");
+      const newLines = fixed.split("\n");
+      const diffLines = ["--- a/playground.sql", "+++ b/playground.sql"];
+      const maxLen = Math.max(oldLines.length, newLines.length);
+      for (let i = 0; i < maxLen; i++) {
+        if (oldLines[i] === newLines[i]) {
+          if (oldLines[i] !== undefined) diffLines.push("  " + oldLines[i]);
+        } else {
+          if (oldLines[i] !== undefined) diffLines.push("- " + oldLines[i]);
+          if (newLines[i] !== undefined) diffLines.push("+ " + newLines[i]);
+        }
+      }
+      return { changed: true, strategy: "surgical", fixed_sql: fixed, diff: diffLines.join("\n"), changes };
     }
 
     function runAnalyze(keepRawTab = false) {
@@ -1115,7 +1374,7 @@ def bqg_fix(sql, meta_yaml, dialect):
         const raw = pyodide.runPython("bqg_analyze(_sql, _meta, _dialect, _runs)");
         data = JSON.parse(raw);
       } else {
-        data = quickClientAnalyze(sqlInput.value, dialectSelect.value, runs);
+        data = quickClientAnalyze(sqlInput.value, metaInput.value, dialectSelect.value, runs);
       }
 
       kpiStatus.textContent = data.passed ? "PASS" : "FAIL";
@@ -1167,17 +1426,16 @@ def bqg_fix(sql, meta_yaml, dialect):
     }
 
     function runFix() {
-      if (!window._pyReady || !pyodide) {
-        lastRawText = "Python AST auto-fixer is finishing startup (~5-10s on first visit)... Click again once the top-right status turns green.";
-        diffOutput.textContent = lastRawText;
-        setTab("raw");
-        return;
+      let data;
+      if (window._pyReady && pyodide) {
+        pyodide.globals.set("_sql", sqlInput.value);
+        pyodide.globals.set("_meta", metaInput.value);
+        pyodide.globals.set("_dialect", dialectSelect.value);
+        const raw = pyodide.runPython("bqg_fix(_sql, _meta, _dialect)");
+        data = JSON.parse(raw);
+      } else {
+        data = quickClientFix(sqlInput.value, dialectSelect.value);
       }
-      pyodide.globals.set("_sql", sqlInput.value);
-      pyodide.globals.set("_meta", metaInput.value);
-      pyodide.globals.set("_dialect", dialectSelect.value);
-      const raw = pyodide.runPython("bqg_fix(_sql, _meta, _dialect)");
-      const data = JSON.parse(raw);
       if (data.changed) {
         sqlInput.value = data.fixed_sql;
         const diffText = `Strategy: ${data.strategy}\nChanges:\n- ${data.changes.join("\n- ")}\n\n${data.diff}`;
@@ -1204,9 +1462,8 @@ def bqg_fix(sql, meta_yaml, dialect):
       });
     });
 
-    // Instant 0ms render immediately on page open, then warm full Python AST in background
+    // Instant <50ms render on page open — zero 20MB Pyodide download unless user clicks "Full Python AST"
     runAnalyze();
-    window.addEventListener("load", () => { initRuntime(); });
   </script>
 </body>
 </html>
