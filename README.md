@@ -33,7 +33,7 @@ Try it right now with zero install: **[Live Online Playground (Pyodide WebAssemb
 - [CI/CD & Tooling Integration](#cicd--tooling-integration)
 - [Local Web Playground](#local-web-playground)
 - [How bqguard Compares](#how-bqguard-compares)
-- [Known Limitations & Roadmap](#known-limitations--roadmap)
+- [Scope & Notes](#scope--notes)
 - [Development & Testing](#development--testing)
 - [License](#license)
 
@@ -449,18 +449,17 @@ bqguard ui --port 8765
 
 ---
 
-## Known Limitations & Roadmap
+## Scope & Notes
 
-- **Pre-Execution Only (`INFORMATION_SCHEMA.JOBS` Roadmap):** `bqguard` is a preventive static/dry-run check before execution and does not inspect live runtime execution plans; integrating historical cost feedback from `INFORMATION_SCHEMA.JOBS` / `system.billing` is on the roadmap.
-- **Databricks `sync-sql` Sizes:** Unity Catalog `information_schema.tables` does not expose table byte sizes directly (pair with `DESCRIBE DETAIL <table>`).
-- **Dry-Run Estimation Scope:** Live byte/USD cost estimation (`--dry-run` / `BQ008`) is BigQuery-only; Snowflake supports micro-partition pruning checks via `bqguard explain-snowflake`.
+- **Pre-Execution Guardrail:** `bqguard` runs before query execution in local dev and CI. Pair offline `metadata.yaml` with `--jobs-cost` (`INFORMATION_SCHEMA.JOBS` / `system.billing` CSV/JSON export) to rank findings by real historical spend without granting CI production access.
+- **Warehouse-Specific Inspection:** Live byte/USD dry-run gating (`--dry-run` / `BQ008`) is BigQuery-only; Snowflake supports micro-partition pruning checks via `bqguard explain-snowflake`; Databricks supports Delta Lake `DESCRIBE DETAIL` small-files & Liquid Clustering checks via `bqguard explain-databricks`.
 
 ---
 
 ## Development & Testing
 
 ```bash
-# Run the full test suite (66 tests covering AST rules, warehouse adapters, Snowflake EXPLAIN pruning, PR cost diff, GitHub suggestions, surgical patching, dbt, git, baseline, SARIF, Golden Corpus, and Web UI)
+# Run the full test suite (70 tests covering AST rules, confidence scoring, warehouse adapters, Snowflake EXPLAIN, Databricks Delta health, JOBS spend ranking, PR cost diff, GitHub suggestions, surgical patching, dbt, git, baseline, SARIF, Golden Corpus, and Web UI)
 pytest -v
 ```
 
