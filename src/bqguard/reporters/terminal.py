@@ -81,6 +81,11 @@ def render_terminal(summary: AnalysisSummary, use_color: bool = True) -> str:
         f"Status: {status_text} | Queries: {summary.total_queries} | "
         f"Errors: {summary.total_errors} | Warnings: {summary.total_warnings}"
     )
+    if summary.total_estimated_savings_per_run_usd > 0:
+        lines.append(
+            f"Est. Potential Savings: ~${summary.total_estimated_savings_per_run_usd:,.2f}/run "
+            f"(~${summary.total_estimated_monthly_savings_usd:,.2f}/mo at {summary.runs_per_month} runs/mo)"
+        )
     if summary.baseline_suppressed_count > 0:
         lines.append(f"Suppressed by baseline: {summary.baseline_suppressed_count}")
     if summary.total_inline_ignored > 0:

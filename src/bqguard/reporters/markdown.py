@@ -25,6 +25,17 @@ def _sev_icon(sev: Severity) -> str:
     return "INFO"
 
 
+_RULE_DOCS_BASE = "https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules"
+
+
+def _format_usd(amount: float) -> str:
+    if amount >= 100:
+        return f"${amount:,.0f}"
+    if amount >= 1:
+        return f"${amount:,.2f}"
+    return f"${amount:,.4f}"
+
+
 def render_markdown(summary: AnalysisSummary) -> str:
     """Render an AnalysisSummary as a clean GitHub PR comment in Markdown."""
     status = "PASSED" if summary.passed else "FAILED"
@@ -35,6 +46,12 @@ def render_markdown(summary: AnalysisSummary) -> str:
         f"**Status:** `{status}` | **Queries:** `{summary.total_queries}` | "
         f"**Errors:** `{summary.total_errors}` | **Warnings:** `{summary.total_warnings}`",
     ]
+    if summary.total_estimated_savings_per_run_usd > 0:
+        lines.append(
+            f"**Est. Potential Savings:** ~`{_format_usd(summary.total_estimated_savings_per_run_usd)} / run` "
+            f"(~`{_format_usd(summary.total_estimated_monthly_savings_usd)} / month` "
+            f"at `{summary.runs_per_month}` runs/mo)"
+        )
     if summary.baseline_suppressed_count > 0:
         lines.append(f"**Suppressed by Baseline:** `{summary.baseline_suppressed_count}`")
     if summary.total_inline_ignored > 0:
@@ -78,14 +95,43 @@ def render_markdown(summary: AnalysisSummary) -> str:
             continue
 
         lines.append("")
-        lines.append("| Severity | Rule | Line | Finding | Suggested Fix |")
-        lines.append("| :--- | :--- | :---: | :--- | :--- |")
+        lines.append("| Severity | Rule | Line | Est. Savings / Run | Finding | Suggested Fix |")
+        lines.append("| :--- | :--- | :---: | :---: | :--- | :--- |")
         for f in report.findings:
             loc = str(f.line) if f.line is not None else "-"
+            rule_link = f"[`{f.rule_id}`]({_RULE_DOCS_BASE}/{f.rule_id}.md)"
+            if f.estimated_savings_per_run_usd and f.estimated_savings_per_run_usd > 0:
+                savings_cell = (
+                    f"~`{_format_usd(f.estimated_savings_per_run_usd)}` "
+                    f"(`{_format_usd(f.estimated_cost_before_usd or 0)}` -> "
+                    f"`{_format_usd(f.estimated_cost_after_usd or 0)}`)"
+                )
+            else:
+                savings_cell = "-"
             lines.append(
-                f"| `{_sev_icon(f.severity)}` | `{f.rule_id}` | {loc} | "
+                f"| `{_sev_icon(f.severity)}` | {rule_link} | {loc} | {savings_cell} | "
                 f"{_escape_md(f.message)} | {_escape_md(f.suggestion)} |"
             )
         lines.append("")
+
+        if report.suggested_fix_sql:
+            lines.append("<details>")
+            lines.append(
+                f"<summary>Suggested Auto-Fix ({len(report.suggested_fix_changes)} surgical change(s) ready)</summary>"
+            )
+            lines.append("")
+            for change in report.suggested_fix_changes:
+                lines.append(f"- {change}")
+            lines.append("")
+            if report.suggested_fix_diff:
+                lines.append("```diff")
+                lines.append(report.suggested_fix_diff.rstrip("\n"))
+                lines.append("```")
+                lines.append("")
+            lines.append("```suggestion")
+            lines.append(report.suggested_fix_sql.rstrip("\n"))
+            lines.append("```")
+            lines.append("</details>")
+            lines.append("")
 
     return "\n".join(lines).strip() + "\n"

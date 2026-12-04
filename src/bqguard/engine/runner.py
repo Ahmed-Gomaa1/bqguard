@@ -88,9 +88,25 @@ class AnalysisEngine:
                 else:
                     findings.append(cost_finding)
 
+        # Enrich findings with static metadata-based before/after cost estimates
+        self._attach_cost_estimates(findings)
+
         # Sort findings deterministically by severity (error -> warning -> info), line, rule_id
         sev_rank = {Severity.ERROR: 0, Severity.WARNING: 1, Severity.INFO: 2, Severity.OFF: 3}
         findings.sort(key=lambda f: (sev_rank.get(f.severity, 9), f.line or 0, f.rule_id))
+
+        # Precompute non-destructive surgical fix preview for PR suggestion blocks
+        suggested_fix_sql: str | None = None
+        suggested_fix_diff: str | None = None
+        suggested_fix_changes: list[str] = []
+        if target.source_type == "sql" and any(f.rule_id in ("BQ003", "BQ005") for f in findings):
+            from bqguard.engine.fixer import SQLAutoFixer
+
+            fix_res = SQLAutoFixer(config=self.config, catalog=self.catalog).fix_target(target)
+            if fix_res.changed:
+                suggested_fix_sql = fix_res.fixed_sql
+                suggested_fix_diff = fix_res.unified_diff()
+                suggested_fix_changes = fix_res.changes
 
         return QueryReport(
             target=target,
@@ -98,11 +114,51 @@ class AnalysisEngine:
             cost_estimate=cost_estimate,
             inline_ignored_count=len(ignored_rules),
             inline_ignored_rules=sorted(set(ignored_rules)),
+            suggested_fix_sql=suggested_fix_sql,
+            suggested_fix_diff=suggested_fix_diff,
+            suggested_fix_changes=suggested_fix_changes,
         )
 
     def analyze_many(self, targets: list[QueryTarget]) -> AnalysisSummary:
         reports = [self.analyze_target(t) for t in targets]
-        return AnalysisSummary(reports=reports, fail_on=self.config.fail_on)
+        return AnalysisSummary(
+            reports=reports,
+            fail_on=self.config.fail_on,
+            runs_per_month=self.config.cost.runs_per_month,
+        )
+
+    def _attach_cost_estimates(self, findings: list[Finding]) -> None:
+        """Attach conservative metadata-based before/after USD cost estimates to findings."""
+        price_per_tb = self.config.cost.price_per_tb_usd
+        for finding in findings:
+            if not finding.table:
+                continue
+            meta = self.catalog.lookup(finding.table)
+            if meta is None or meta.size_gb <= 0:
+                continue
+
+            before_gb: float | None = None
+            after_gb: float | None = None
+
+            if finding.rule_id in ("BQ002", "BQ003", "BQ009"):
+                before_gb = meta.size_gb
+                # Conservative 30-day partition / slice pruning estimate
+                after_gb = round(meta.size_gb / 30.0, 4)
+            elif finding.rule_id == "BQ001":
+                col_total = sum(meta.column_sizes_gb.values()) if meta.column_sizes_gb else 0.0
+                before_gb = max(meta.size_gb, col_total)
+                after_gb = round(before_gb * (0.25 if col_total > 0 else 0.50), 4)
+            elif finding.rule_id == "BQ011":
+                before_gb = meta.size_gb * 2.0
+                after_gb = meta.size_gb
+
+            if before_gb is not None and after_gb is not None:
+                before_usd = round((before_gb / 1024.0) * price_per_tb, 4)
+                after_usd = round((after_gb / 1024.0) * price_per_tb, 4)
+                savings_usd = round(max(0.0, before_usd - after_usd), 4)
+                finding.estimated_cost_before_usd = before_usd
+                finding.estimated_cost_after_usd = after_usd
+                finding.estimated_savings_per_run_usd = savings_usd
 
     def _evaluate_cost_threshold(
         self,

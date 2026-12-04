@@ -243,6 +243,7 @@ class NoSelectStarRule(BaseRule):
                 continue
 
             # Choose the most impactful table to report
+            biggest: TableMetadata | None = None
             if large_metas:
                 biggest = max(large_metas, key=lambda m: m.size_gb)
                 tbl_label = biggest.name
@@ -268,18 +269,35 @@ class NoSelectStarRule(BaseRule):
                     fallback_keywords=(star_sql, "select *"),
                 )
 
+            col_detail = ""
+            if biggest is not None and biggest.column_sizes_gb:
+                top_cols = sorted(
+                    biggest.column_sizes_gb.items(), key=lambda kv: kv[1], reverse=True
+                )[:3]
+                formatted_cols = ", ".join(f"`{c}` ({_format_size(sz)})" for c, sz in top_cols)
+                col_detail = f" Heaviest columns: {formatted_cols}."
+
+            suggestion = (
+                "Explicitly list only the columns required by downstream consumers "
+                "(or use `SELECT * EXCEPT (...)` only when genuinely needed)."
+            )
+            if biggest is not None and biggest.columns:
+                preview_cols = ", ".join(biggest.columns[:12])
+                suffix = ", ..." if len(biggest.columns) > 12 else ""
+                suggestion = (
+                    f"Explicitly select only needed columns from `{tbl_label}` "
+                    f"(known columns: `{preview_cols}{suffix}`)."
+                )
+
             findings.append(
                 ctx.make_finding(
                     self.rule_id,
                     self.rule_name,
                     message=(
                         f"`SELECT {star_sql}` reads every column from columnar table "
-                        f"`{tbl_label}`{size_detail}, inflating bytes billed."
+                        f"`{tbl_label}`{size_detail}, inflating bytes billed.{col_detail}"
                     ),
-                    suggestion=(
-                        "Explicitly list only the columns required by downstream consumers "
-                        "(or use `SELECT * EXCEPT (...)` only when genuinely needed)."
-                    ),
+                    suggestion=suggestion,
                     severity_override=sev_override,
                     line=line,
                     table=tbl_label,
