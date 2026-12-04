@@ -1,4 +1,7 @@
-# bqguard
+<p align="left">
+  <img src="docs/assets/logo.svg" alt="bqguard logo" width="48" height="48" align="absmiddle" />
+  <strong style="font-size: 2rem;"> bqguard</strong>
+</p>
 
 [![PyPI version](https://img.shields.io/pypi/v/bqguard.svg)](https://pypi.org/project/bqguard/)
 [![CI Tests](https://github.com/Ahmed-Gomaa1/bqguard/actions/workflows/ci.yml/badge.svg)](https://github.com/Ahmed-Gomaa1/bqguard/actions/workflows/ci.yml)
@@ -11,7 +14,7 @@
 
 > **Who is this for?** Data Engineers, Analytics Engineers (dbt), and FinOps/Platform teams running **BigQuery, Snowflake, or Databricks** who want to block accidental terabyte scans and broken partition pruning **at Pull Request time**—without handing production warehouse credentials to CI runners.
 
-Try it right now with zero install: **[Live Online Playground (Pyodide WebAssembly)](https://ahmed-gomaa1.github.io/bqguard/)**
+Try it right now with zero install: **[Live Online Playground (bqguard.pages.dev)](https://bqguard.pages.dev)**
 
 ![bqguard GitHub PR Comment & Surgical Auto-Fix Preview](docs/assets/pr-preview.svg)
 
@@ -426,7 +429,7 @@ repos:
 ## Local & Online Web Playground
 
 Try `bqguard` directly in your browser with **zero installation** (100% client-side via Pyodide WebAssembly, with Light & Midnight Blue themes):
-- **Live Online Playground:** https://ahmed-gomaa1.github.io/bqguard/
+- **Live Online Playground:** https://bqguard.pages.dev
 
 Or run the local interactive browser UI with built-in BigQuery, Snowflake, and Databricks presets, live metadata editing, PR Markdown preview, and surgical Auto-Fix diffs:
 
