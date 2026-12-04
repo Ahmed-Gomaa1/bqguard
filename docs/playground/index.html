@@ -614,7 +614,7 @@
       max-width: 1680px;
       margin: 0 auto;
       display: grid;
-      grid-template-columns: 1.5fr 1fr 1fr;
+      grid-template-columns: 1.4fr 1fr;
       gap: 28px;
     }
     @media (max-width: 820px) {
@@ -812,20 +812,11 @@
       </div>
 
       <div class="footer-col">
-        <h4>Product &amp; Docs</h4>
-        <ul class="footer-links">
-          <li><a href="https://github.com/Ahmed-Gomaa1/bqguard" target="_blank" rel="noopener">GitHub Repository</a></li>
-          <li><a href="https://pypi.org/project/bqguard/" target="_blank" rel="noopener">PyPI Package</a></li>
-          <li><a href="https://github.com/Ahmed-Gomaa1/bqguard/issues" target="_blank" rel="noopener">Report an Issue</a></li>
-        </ul>
-      </div>
-
-      <div class="footer-col">
         <h4>About &amp; Connect</h4>
         <p class="footer-desc" style="margin-bottom:10px;">
           Built by <strong>Ahmed Gomaa</strong> — Data Engineer focused on cloud data warehouse performance, dbt, and FinOps automation.
         </p>
-        <ul class="footer-links">
+        <ul class="footer-links" style="flex-direction:row;flex-wrap:wrap;gap:16px;">
           <li>
             <a id="linkedinLink" href="https://www.linkedin.com/in/3hmedgomaa" target="_blank" rel="noopener">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.88 8.56a1.68 1.68 0 0 0 1.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 0 0-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77z"/></svg>
@@ -838,12 +829,16 @@
               GitHub Profile
             </a>
           </li>
+          <li>
+            <a href="https://github.com/Ahmed-Gomaa1/bqguard/issues" target="_blank" rel="noopener">
+              Report an Issue
+            </a>
+          </li>
         </ul>
       </div>
     </div>
     <div class="footer-bottom">
       <span>© 2026 bqguard · MIT License</span>
-      <button id="loadPyBtn" class="tab-btn" type="button" title="Optional: load full Python sqlglot AST engine in WebAssembly (~20 MB)">Deep Python AST</button>
     </div>
   </footer>
 
@@ -1009,8 +1004,6 @@ tables:
 
     let pyodide = null;
 
-    const loadPyBtn = document.getElementById("loadPyBtn");
-
     function loadPyodideScript() {
       return new Promise((resolve, reject) => {
         if (typeof loadPyodide === "function") return resolve();
@@ -1025,14 +1018,10 @@ tables:
     async function initRuntime() {
       if (window._pyLoading || window._pyReady) return;
       window._pyLoading = true;
-      loadPyBtn.disabled = true;
-      statusEl.classList.remove("ready");
-      runtimeText.textContent = "Loading Python AST (~20 MB)...";
       try {
         await loadPyodideScript();
         pyodide = await loadPyodide();
         await pyodide.loadPackage(["micropip", "pydantic", "pyyaml"]);
-        runtimeText.textContent = "Installing bqguard...";
         await pyodide.runPythonAsync(`
 import micropip
 await micropip.install("bqguard")
@@ -1077,19 +1066,11 @@ def bqg_fix(sql, meta_yaml, dialect):
     })
         `);
         window._pyReady = true;
-        runtimeText.textContent = "Ready · Python sqlglot AST";
-        statusEl.classList.add("ready");
-        loadPyBtn.style.display = "none";
         runAnalyze();
-      } catch (err) {
+      } catch (_) {
         window._pyLoading = false;
-        loadPyBtn.disabled = false;
-        statusEl.classList.add("ready");
-        runtimeText.textContent = "Ready · Instant Engine";
       }
     }
-
-    loadPyBtn.addEventListener("click", initRuntime);
 
     function escapeHtml(s) {
       return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -1572,19 +1553,18 @@ def bqg_fix(sql, meta_yaml, dialect):
       });
     });
 
-    // Instant <50ms render on page open — zero 20MB Pyodide download unless user clicks "Full Python AST"
-    const copyPipBtn = document.getElementById("copyPipBtn");
-    const copyPipHint = document.getElementById("copyPipHint");
-    if (copyPipBtn) {
-      copyPipBtn.addEventListener("click", async () => {
-        try {
-          await navigator.clipboard.writeText("pip install bqguard");
-          copyPipHint.textContent = "Copied!";
-          setTimeout(() => { copyPipHint.textContent = "Copy"; }, 1200);
-        } catch (_) {}
-      });
-    }
+    // Instant <50ms render on page open; silently warm full Python AST in background on desktop/fast connections
     runAnalyze();
+    const isLowData = navigator.connection && (navigator.connection.saveData || /2g/.test(navigator.connection.effectiveType || ""));
+    if (!isLowData && window.innerWidth >= 900) {
+      setTimeout(() => {
+        if (typeof requestIdleCallback === "function") {
+          requestIdleCallback(() => initRuntime(), { timeout: 5000 });
+        } else {
+          initRuntime();
+        }
+      }, 2500);
+    }
   </script>
 </body>
 </html>
