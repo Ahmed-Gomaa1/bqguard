@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="bqguard logo">
+  <defs>
+    <linearGradient id="bgSq" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e1b4b"/>
+    </linearGradient>
+    <linearGradient id="pruneBar" x1="16" y1="30" x2="48" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+  </defs>
+  <!-- Crisp Rounded Squircle Canvas -->
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bgSq)" stroke="#334155" stroke-width="2"/>
+  <!-- Left & Right Guardrail Brackets -->
+  <path d="M16 17H13C11.3 17 10 18.3 10 20V44C10 45.7 11.3 47 13 47H16" fill="none" stroke="#38bdf8" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M48 17H51C52.7 17 54 18.3 54 20V44C54 45.7 52.7 47 51 47H48" fill="none" stroke="#34d399" stroke-width="2.6" stroke-linecap="round"/>
+  <!-- Partition Pruning Bars: 2 pruned (dimmed) + 1 active pruned slice (glowing) -->
+  <rect x="20" y="18" width="24" height="6" rx="3" fill="#94a3b8" fill-opacity="0.26"/>
+  <rect x="20" y="29" width="24" height="6.5" rx="3.25" fill="url(#pruneBar)"/>
+  <rect x="20" y="40" width="24" height="6" rx="3" fill="#94a3b8" fill-opacity="0.26"/>
+  <!-- Subtle Cost-Cut Slash Accent on Pruned Top Bar -->
+  <circle cx="40.5" cy="32.25" r="2" fill="#0f172a"/>
+</svg>

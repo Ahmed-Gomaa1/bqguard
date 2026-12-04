@@ -68,9 +68,14 @@ def render_terminal(summary: AnalysisSummary, use_color: bool = True) -> str:
 
         for f in report.findings:
             loc = f"L{f.line}" if f.line is not None else "L?"
+            hist_tag = (
+                f", spend: ${f.historical_cost_usd:,.2f}"
+                if f.historical_cost_usd is not None and f.historical_cost_usd > 0
+                else ""
+            )
             lines.append(
                 f"  {_severity_badge(f.severity, use_color)} {bold}{f.rule_id}{reset} "
-                f"{dim}({f.rule_name}, {loc}){reset}"
+                f"{dim}({f.rule_name}, {loc}, confidence: {f.confidence}{hist_tag}){reset}"
             )
             lines.append(f"    Issue: {f.message}")
             lines.append(f"    {cyan}Fix:{reset}   {f.suggestion}")

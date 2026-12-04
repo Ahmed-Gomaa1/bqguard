@@ -68,12 +68,14 @@ def render_sarif(summary: AnalysisSummary) -> str:
                     }
                 ],
             }
-            if finding.table or finding.column:
-                result_item["properties"] = {
-                    k: v
-                    for k, v in (("table", finding.table), ("column", finding.column))
-                    if v is not None
-                }
+            props: dict[str, Any] = {"confidence": finding.confidence}
+            if finding.table is not None:
+                props["table"] = finding.table
+            if finding.column is not None:
+                props["column"] = finding.column
+            if finding.historical_cost_usd is not None:
+                props["historical_cost_usd"] = finding.historical_cost_usd
+            result_item["properties"] = props
             results.append(result_item)
 
     sarif_doc: dict[str, Any] = {

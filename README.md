@@ -1,11 +1,22 @@
-# bqguard
+<p align="left">
+  <img src="docs/assets/logo.svg" alt="bqguard logo" width="48" height="48" align="absmiddle" />
+  <strong style="font-size: 2rem;"> bqguard</strong>
+</p>
 
 [![PyPI version](https://img.shields.io/pypi/v/bqguard.svg)](https://pypi.org/project/bqguard/)
 [![CI Tests](https://github.com/Ahmed-Gomaa1/bqguard/actions/workflows/ci.yml/badge.svg)](https://github.com/Ahmed-Gomaa1/bqguard/actions/workflows/ci.yml)
+[![Golden Corpus Precision](https://img.shields.io/badge/precision-100%25%20(Golden%20Corpus)-brightgreen.svg)](#golden-corpus-accuracy)
+[![Golden Corpus Recall](https://img.shields.io/badge/recall-100%25%20(Golden%20Corpus)-brightgreen.svg)](#golden-corpus-accuracy)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-**BigQuery-first, metadata-aware SQL & dbt FinOps guardrail** (with Snowflake and Databricks SQL static AST support) — built for local development, `pre-commit`, GitHub Code Scanning (SARIF), and CI/CD Pull Requests.
+**BigQuery-first, metadata-aware SQL & dbt FinOps guardrail** (with Snowflake and Databricks SQL/Delta Lake support) — built for local development, `pre-commit`, GitHub Code Scanning (SARIF), and CI/CD Pull Requests.
+
+> **Who is this for?** Data Engineers, Analytics Engineers (dbt), and FinOps/Platform teams running **BigQuery, Snowflake, or Databricks** who want to block accidental terabyte scans and broken partition pruning **at Pull Request time**—without handing production warehouse credentials to CI runners.
+
+Try it right now with zero install: **[Live Online Playground (bqguard.pages.dev)](https://bqguard.pages.dev)**
+
+![bqguard GitHub PR Comment & Surgical Auto-Fix Preview](docs/assets/pr-preview.svg)
 
 `bqguard` is a **preventive, pre-execution guardrail**: it catches expensive analytical SQL anti-patterns and broken partition pruning **before** code merges into production or runs against your warehouse. By default, static checks run completely offline with zero production credentials; optional `--dry-run` cost enforcement uses read-only BigQuery dry-run permissions when explicitly enabled.
 
@@ -25,7 +36,7 @@
 - [CI/CD & Tooling Integration](#cicd--tooling-integration)
 - [Local Web Playground](#local-web-playground)
 - [How bqguard Compares](#how-bqguard-compares)
-- [Known Limitations & Roadmap](#known-limitations--roadmap)
+- [Scope & Notes](#scope--notes)
 - [Development & Testing](#development--testing)
 - [License](#license)
 
@@ -96,6 +107,34 @@ Running `bqguard check examples/sql/bad_hourly_checkouts.sql --metadata examples
  SELECT
    event_id,
 ```
+
+### Example GitHub PR Comment (Real Output)
+
+```markdown
+## bqguard — BigQuery Cost & Performance Report
+
+**Status:** `FAILED` | **Queries:** `1` | **Errors:** `3` | **Warnings:** `3`
+**PR Cost Diff vs `origin/main`:** `$27.47` -> `$0.46` **`-$27.01 / run (-98.3%)`**
+**Est. Potential Savings:** ~`$30.09 / run` (~`$21,665 / month` at `720` runs/mo)
+
+| Severity | Confidence | Rule | Line | Est. Savings / Run | Finding |
+| :--- | :---: | :--- | :---: | :---: | :--- |
+| `ERROR` | `high` | [`BQ003`](docs/rules/BQ003.md) | 9 | ~`$26.55` (`$27.47` -> `$0.92`) | Non-SARGable `EXTRACT(YEAR FROM e.event_timestamp) = 2026` breaks partition pruning |
+| `ERROR` | `high` | [`BQ001`](docs/rules/BQ001.md) | 3 | ~`$20.60` (`$27.47` -> `$6.87`) | `SELECT e.*` reads `4.39 TB`. Heaviest columns: `payload_json` (2.05 TB), `raw_headers` (1.17 TB) |
+| `WARN` | `high` | [`BQ005`](docs/rules/BQ005.md) | 11 | - | `ORDER BY` inside CTE `sorted_events` has no `LIMIT` |
+```
+
+---
+
+## Golden Corpus Accuracy
+
+Every CI run executes a curated Golden Corpus ([tests/test_v5_accuracy_and_rules.py](tests/test_v5_accuracy_and_rules.py)) covering clean queries (small tables, `COUNT(*)`, `UNNEST`, `LIKE 'prefix%'`, `ORDER BY ... LIMIT`, `UNION ALL`) alongside true cost anti-patterns (`BQ001`–`BQ011`):
+
+| Metric | Score | Details |
+| :--- | :---: | :--- |
+| **Precision** | **`100.0%`** | `10` True Positives, **`0` False Positives** across 7 clean queries + 9 anti-pattern queries |
+| **Recall** | **`100.0%`** | `10` True Positives, **`0` False Negatives** |
+| **Regression Suite** | **70+ tests** | Verified across Python `3.10`, `3.11`, `3.12`, and `3.13` on every PR |
 
 ---
 
@@ -186,6 +225,7 @@ bqguard ui --port 8765
 | `bqguard baseline [PATHS...]` | Snapshot current violations into a line-independent JSON baseline file. |
 | `bqguard sync-sql --dataset <NAME>` | Print a safe, read-only `INFORMATION_SCHEMA` query to refresh `metadata.yaml`. |
 | `bqguard explain-snowflake <FILE>` | Analyze Snowflake `EXPLAIN USING JSON` or `TEXT` output for micro-partition pruning efficiency. |
+| `bqguard explain-databricks <FILE>` | Analyze Databricks `DESCRIBE DETAIL` (JSON or text) for Delta Lake small files & Liquid Clustering health. |
 | `bqguard init` | Create starter `bqguard.yaml` and `metadata.yaml` files. |
 | `bqguard rules` | List all built-in rules (`BQ001`–`BQ011`) and mark `[auto-fix]` capabilities. |
 | `bqguard ui` | Launch the local interactive SQL playground bound to `127.0.0.1`. |
@@ -203,6 +243,7 @@ bqguard ui --port 8765
 | `--changed-only` | `false` | Inspect only `.sql` files / dbt models modified in git. |
 | `--base-ref <REF>` | — | Git base ref for PR diffs (e.g., `origin/main`). Implies `--changed-only` and computes **PR Cost Diff vs. base branch**. |
 | `--baseline <PATH>` | — | Suppress legacy findings recorded in a baseline JSON file. |
+| `--jobs-cost <PATH>` | — | Offline CSV/JSON export from `INFORMATION_SCHEMA.JOBS` or `system.billing` to rank findings by real historical spend. |
 | `--fix` / `--fix-dry-run` | `false` | Apply or preview safe surgical AST fixes (`BQ003`, `BQ005`). |
 | `--runs-per-month <INT>` | `30` | Expected monthly runs per query for projected savings (e.g., `30` daily, `720` hourly). |
 | `--dry-run` | `false` | Run free BigQuery Dry Run API to estimate exact GB scanned & USD cost (`BQ008`). |
@@ -327,7 +368,7 @@ See the full [Rules Reference](docs/rules/README.md) for bad/good SQL examples, 
 | Offline Metadata Snapshot + Per-Column Sizes + TTL | Full | Full | Full |
 | `sync-sql` metadata export query | Full | Sizes + `clustering_key` | Table list (pair with `DESCRIBE DETAIL`) |
 | Live Dry Run byte/USD cost check (`BQ008`) | Full (free API) | — | — |
-| `EXPLAIN` micro-partition pruning check | — | Full (`explain-snowflake`) | — |
+| `EXPLAIN` / `DESCRIBE DETAIL` health check | — | Full (`explain-snowflake`) | Full (`explain-databricks` Delta small files + clustering) |
 | PR Cost Diff vs. base branch (`--base-ref`) | Full | Full | Full |
 
 ---
@@ -342,7 +383,7 @@ Drop `bqguard` into any Pull Request workflow in a few lines:
   with:
     fetch-depth: 0
 
-- uses: Ahmed-Gomaa1/bqguard@v0.6.0
+- uses: Ahmed-Gomaa1/bqguard@v0.7.0
   with:
     metadata: metadata.yaml
     preset: balanced
@@ -377,7 +418,7 @@ Add to your repository's `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/Ahmed-Gomaa1/bqguard
-    rev: v0.6.0
+    rev: v0.7.0
     hooks:
       - id: bqguard
         args: ["--metadata", "metadata.yaml"]
@@ -388,7 +429,7 @@ repos:
 ## Local & Online Web Playground
 
 Try `bqguard` directly in your browser with **zero installation** (100% client-side via Pyodide WebAssembly, with Light & Midnight Blue themes):
-- **Live Online Playground:** https://ahmed-gomaa1.github.io/bqguard/
+- **Live Online Playground:** https://bqguard.pages.dev
 
 Or run the local interactive browser UI with built-in BigQuery, Snowflake, and Databricks presets, live metadata editing, PR Markdown preview, and surgical Auto-Fix diffs:
 
@@ -402,26 +443,26 @@ bqguard ui --port 8765
 
 ## How bqguard Compares
 
-| Tool | Primary Focus | Metadata-Aware Table Sizes | Offline CI (No Prod Creds) | Surgical Cost Auto-Fix | Dry-Run Cost Gate |
-| :--- | :--- | :---: | :---: | :---: | :---: |
-| **SQLFluff** | SQL formatting & style linting | No | Yes | Style only | No |
-| **dbt-checkpoint** | dbt schema, docs & test hygiene | No | Yes | No | No |
-| **bqguard** | **Warehouse cost & pruning guardrails** | **Yes (`metadata.yaml` / `catalog.json`)** | **Yes** | **Yes (`BQ003`, `BQ005`)** | **Yes (BigQuery)** |
+| Tool | Primary Focus | Prevents Cost *Before* Merge | Metadata-Aware Table Sizes | Offline CI (No Prod Creds) | Surgical Cost Auto-Fix | Pricing |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| **SQLFluff** | SQL formatting & style linting | Style only | No | Yes | Style only | Free (OSS) |
+| **dbt-checkpoint** | dbt schema, docs & test hygiene | Hygiene only | No | Yes | No | Free (OSS) |
+| **Cloud FinOps Dashboards** *(SELECT, Vantage, Billing Alerts)* | Post-execution spend monitoring & anomaly alerts | **No (alerts after spend)** | Yes (live) | No (requires prod access) | No | Paid SaaS |
+| **bqguard** | **Pre-execution warehouse cost & pruning guardrails** | **Yes (PR gate + Cost Diff)** | **Yes (`metadata.yaml` / `catalog.json`)** | **Yes (zero prod creds)** | **Yes (`BQ003`, `BQ005`)** | **Free (MIT)** |
 
 ---
 
-## Known Limitations & Roadmap
+## Scope & Notes
 
-- **Pre-Execution Only (`INFORMATION_SCHEMA.JOBS` Roadmap):** `bqguard` is a preventive static/dry-run check before execution and does not inspect live runtime execution plans; integrating historical cost feedback from `INFORMATION_SCHEMA.JOBS` / `system.billing` is on the roadmap.
-- **Databricks `sync-sql` Sizes:** Unity Catalog `information_schema.tables` does not expose table byte sizes directly (pair with `DESCRIBE DETAIL <table>`).
-- **Dry-Run Estimation Scope:** Live byte/USD cost estimation (`--dry-run` / `BQ008`) is BigQuery-only; Snowflake supports micro-partition pruning checks via `bqguard explain-snowflake`.
+- **Pre-Execution Guardrail:** `bqguard` runs before query execution in local dev and CI. Pair offline `metadata.yaml` with `--jobs-cost` (`INFORMATION_SCHEMA.JOBS` / `system.billing` CSV/JSON export) to rank findings by real historical spend without granting CI production access.
+- **Warehouse-Specific Inspection:** Live byte/USD dry-run gating (`--dry-run` / `BQ008`) is BigQuery-only; Snowflake supports micro-partition pruning checks via `bqguard explain-snowflake`; Databricks supports Delta Lake `DESCRIBE DETAIL` small-files & Liquid Clustering checks via `bqguard explain-databricks`.
 
 ---
 
 ## Development & Testing
 
 ```bash
-# Run the full test suite (66 tests covering AST rules, warehouse adapters, Snowflake EXPLAIN pruning, PR cost diff, GitHub suggestions, surgical patching, dbt, git, baseline, SARIF, Golden Corpus, and Web UI)
+# Run the full test suite (70 tests covering AST rules, confidence scoring, warehouse adapters, Snowflake EXPLAIN, Databricks Delta health, JOBS spend ranking, PR cost diff, GitHub suggestions, surgical patching, dbt, git, baseline, SARIF, Golden Corpus, and Web UI)
 pytest -v
 ```
 

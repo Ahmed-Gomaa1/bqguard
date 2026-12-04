@@ -171,6 +171,8 @@ class Finding(BaseModel):
     table: str | None = None
     column: str | None = None
     snippet: str | None = None
+    confidence: Literal["high", "medium", "low"] = "high"
+    historical_cost_usd: float | None = None
     estimated_cost_before_usd: float | None = None
     estimated_cost_after_usd: float | None = None
     estimated_savings_per_run_usd: float | None = None

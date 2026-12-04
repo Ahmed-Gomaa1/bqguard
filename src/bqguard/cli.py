@@ -106,6 +106,13 @@ def main() -> None:
     help="Path to a bqguard baseline JSON file (suppresses legacy findings, blocks only new ones).",
 )
 @click.option(
+    "--jobs-cost",
+    "jobs_cost_path",
+    type=click.Path(exists=True),
+    default=None,
+    help="Path to offline CSV/JSON export from INFORMATION_SCHEMA.JOBS or system.billing to rank findings by real spend.",
+)
+@click.option(
     "--dbt-dir",
     type=click.Path(exists=True),
     default=None,
@@ -186,6 +193,7 @@ def check(
     preset: str | None,
     metadata_path: str | None,
     baseline_path: str | None,
+    jobs_cost_path: str | None,
     dbt_dir: str | None,
     dbt_models: tuple[str, ...],
     changed_only: bool,
@@ -234,6 +242,7 @@ def check(
         dbt_models=set(dbt_models) if dbt_models else None,
         metadata_path=metadata_path,
         baseline_path=baseline_path,
+        jobs_cost_path=jobs_cost_path,
         changed_only=use_changed_only,
         base_ref=base_ref,
         fix=fix_mode,
@@ -429,6 +438,51 @@ def explain_snowflake(explain_file: str, output_format: str) -> None:
             click.echo(f"[WARN] {report.pruning_warning}")
 
     if report.pruning_warning:
+        sys.exit(1)
+
+
+@main.command("explain-databricks")
+@click.argument("detail_file", type=click.Path(exists=True, dir_okay=False))
+@click.option(
+    "-f",
+    "--format",
+    "output_format",
+    type=click.Choice(["terminal", "json"], case_sensitive=False),
+    default="terminal",
+    show_default=True,
+    help="Output format.",
+)
+def explain_databricks(detail_file: str, output_format: str) -> None:
+    """Analyze Databricks `DESCRIBE DETAIL <table>` (JSON or text) for Delta Lake small files & clustering health."""
+    import json
+
+    from bqguard.adapters import DatabricksAdapter, get_adapter
+
+    text = Path(detail_file).read_text(encoding="utf-8")
+    adapter = get_adapter("databricks")
+    assert isinstance(adapter, DatabricksAdapter)
+    report = adapter.analyze_describe_detail(text)
+    if report is None:
+        raise click.ClickException(
+            "Could not parse Databricks DESCRIBE DETAIL stats (`numFiles` / `sizeInBytes`)."
+        )
+
+    if output_format.lower() == "json":
+        click.echo(json.dumps(report.model_dump(mode="json"), indent=2))
+    else:
+        lbl = report.table_name or "Delta table"
+        click.echo(
+            f"Databricks Delta Health ({lbl}): {report.size_gb:,.2f} GB across "
+            f"{report.num_files:,} file(s) (avg {report.avg_file_size_mb:.1f} MB/file)"
+        )
+        if report.clustering_columns:
+            click.echo(f"Clustering Columns: {', '.join(report.clustering_columns)}")
+        if report.partition_columns:
+            click.echo(f"Partition Columns: {', '.join(report.partition_columns)}")
+        for w in report.warnings:
+            click.echo(f"[WARN] {w}")
+
+    if report.warnings:
         sys.exit(1)
 
 

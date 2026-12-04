@@ -114,8 +114,8 @@ def render_markdown(summary: AnalysisSummary) -> str:
             continue
 
         lines.append("")
-        lines.append("| Severity | Rule | Line | Est. Savings / Run | Finding | Suggested Fix |")
-        lines.append("| :--- | :--- | :---: | :---: | :--- | :--- |")
+        lines.append("| Severity | Confidence | Rule | Line | Est. Savings / Run | Finding | Suggested Fix |")
+        lines.append("| :--- | :---: | :--- | :---: | :---: | :--- | :--- |")
         for f in report.findings:
             loc = str(f.line) if f.line is not None else "-"
             rule_link = f"[`{f.rule_id}`]({_RULE_DOCS_BASE}/{f.rule_id}.md)"
@@ -127,9 +127,14 @@ def render_markdown(summary: AnalysisSummary) -> str:
                 )
             else:
                 savings_cell = "-"
+            hist_note = (
+                f" *(30d spend: `{_format_usd(f.historical_cost_usd)}`)*"
+                if f.historical_cost_usd is not None and f.historical_cost_usd > 0
+                else ""
+            )
             lines.append(
-                f"| `{_sev_icon(f.severity)}` | {rule_link} | {loc} | {savings_cell} | "
-                f"{_escape_md(f.message)} | {_escape_md(f.suggestion)} |"
+                f"| `{_sev_icon(f.severity)}` | `{f.confidence}` | {rule_link} | {loc} | {savings_cell} | "
+                f"{_escape_md(f.message)}{hist_note} | {_escape_md(f.suggestion)} |"
             )
         lines.append("")
 

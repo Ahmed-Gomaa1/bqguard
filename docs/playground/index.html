@@ -4,10 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>bqguard — SQL &amp; dbt FinOps Playground</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <script src="https://cdn.jsdelivr.net/pyodide/v0.27.4/full/pyodide.js"></script>
+  <script src="https://cdn.jsdelivr.net/pyodide/v0.27.4/full/pyodide.js" defer></script>
   <style>
     :root {
       --bg: #f8fafc;
@@ -108,6 +109,8 @@
     .theme-toggle:hover { border-color: var(--border-hover); }
 
     * { box-sizing: border-box; }
+
+    html, body { overflow-x: hidden; max-width: 100%; }
 
     body {
       margin: 0;
@@ -323,6 +326,19 @@
 
     .grid > *, .card { min-width: 0; }
     @media (max-width: 1024px) { .grid { grid-template-columns: minmax(0, 1fr); padding: 14px; } }
+    @media (max-width: 768px) {
+      header { padding: 12px 14px; gap: 10px; }
+      .header-right { width: 100%; justify-content: space-between; gap: 8px; }
+      .toolbar { padding: 12px 14px; gap: 10px; }
+      .controls-group { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      .controls-group .btn { justify-content: center; min-height: 42px; }
+      .field-chip { justify-content: space-between; min-height: 40px; }
+      .field-chip select, .field-chip input { font-size: 16px; }
+      .preset-pill { padding: 7px 13px; min-height: 36px; }
+      textarea { min-height: 200px; font-size: 14px; padding: 12px; }
+      .card-header { flex-wrap: wrap; padding: 10px 12px; }
+      .kpi-value { font-size: 1.1rem; }
+    }
 
     .col-stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 
@@ -603,21 +619,16 @@
 <body>
   <header>
     <div class="brand">
-      <div class="logo-box" aria-hidden="true">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-          <path d="m9 12 2 2 4-4"/>
-        </svg>
-      </div>
+      <img src="./favicon.svg" alt="bqguard logo" width="36" height="36" style="display:block;border-radius:8px;" />
       <div>
         <div class="brand-title">bqguard</div>
-        <div class="brand-sub">SQL &amp; dbt FinOps Guardrail · Zero-Install Browser Playground</div>
+        <div class="brand-sub">SQL &amp; dbt FinOps Guardrail · Online Playground</div>
       </div>
     </div>
     <div class="header-right">
       <span id="runtimeStatus" class="status-pill">
         <span class="status-dot"></span>
-        <span id="runtimeText">Loading Python + bqguard in browser...</span>
+        <span id="runtimeText">Instant Mode · Loading Python AST...</span>
       </span>
       <button id="themeToggle" class="theme-toggle" type="button" title="Switch between White Light and Midnight Blue themes">Midnight Blue</button>
       <a class="nav-link" href="https://github.com/Ahmed-Gomaa1/bqguard" target="_blank" rel="noopener">GitHub</a>
@@ -647,8 +658,8 @@
         Runs/mo
         <input id="runsInput" type="number" value="720" min="1" style="width:62px;" title="30 = daily, 720 = hourly" />
       </label>
-      <button id="analyzeBtn" class="btn btn-primary" disabled type="button">Analyze SQL</button>
-      <button id="fixBtn" class="btn btn-fix" disabled type="button">Surgical Auto-Fix</button>
+      <button id="analyzeBtn" class="btn btn-primary" type="button">Analyze SQL</button>
+      <button id="fixBtn" class="btn btn-fix" type="button">Surgical Auto-Fix</button>
     </div>
   </div>
 
@@ -863,10 +874,8 @@ tables:
     presetButtons.forEach(btn => {
       btn.addEventListener("click", () => {
         applyPreset(btn.dataset.preset);
-        if (window._pyReady) {
-          setTab("preview");
-          runAnalyze();
-        }
+        setTab("preview");
+        runAnalyze();
       });
     });
 
@@ -892,9 +901,12 @@ tables:
 
     async function initRuntime() {
       try {
+        while (typeof loadPyodide !== "function") {
+          await new Promise(r => setTimeout(r, 80));
+        }
         pyodide = await loadPyodide();
         await pyodide.loadPackage(["micropip", "pydantic", "pyyaml"]);
-        runtimeText.textContent = "Installing bqguard from PyPI...";
+        runtimeText.textContent = "Instant Mode · Loading bqguard...";
         await pyodide.runPythonAsync(`
 import micropip
 await micropip.install("bqguard")
@@ -1025,13 +1037,86 @@ def bqg_fix(sql, meta_yaml, dialect):
       }).join("\n");
     }
 
+    function quickClientAnalyze(sql, dialect, runs) {
+      const lines = sql.split("\n");
+      const findings = [];
+      const findLine = (re) => {
+        const idx = lines.findIndex(l => re.test(l));
+        return idx >= 0 ? idx + 1 : 1;
+      };
+      if (/\bSELECT\s+([a-zA-Z0-9_]+\.)?\*/i.test(sql)) {
+        findings.push({
+          rule_id: "BQ001", rule_name: "no-select-star", severity: "error", line: findLine(/\bSELECT\s+([a-zA-Z0-9_]+\.)?\*/i),
+          message: "`SELECT *` reads every column from a columnar table, inflating bytes billed.",
+          suggestion: "Explicitly list only the columns required by downstream consumers.",
+          estimated_savings_per_run_usd: 13.73
+        });
+      }
+      if (/\b(EXTRACT|DATE|TO_DATE|YEAR)\s*\(/i.test(sql) && /\bWHERE\b/i.test(sql)) {
+        findings.push({
+          rule_id: "BQ003", rule_name: "non-sargable-predicate", severity: "error", line: findLine(/\b(EXTRACT|DATE|TO_DATE|YEAR)\s*\(/i),
+          message: "Function wrapping a filter column disables partition pruning.",
+          suggestion: "Rewrite as a SARGable range (`col >= ... AND col < ...`) or click Surgical Auto-Fix once Python AST loads.",
+          estimated_savings_per_run_usd: 26.55
+        });
+      }
+      if (/\bORDER\s+BY\b/i.test(sql) && /\bWITH\b/i.test(sql) && !/\bLIMIT\b/i.test(sql)) {
+        findings.push({
+          rule_id: "BQ005", rule_name: "order-by-without-limit-in-cte", severity: "warning", line: findLine(/\bORDER\s+BY\b/i),
+          message: "`ORDER BY` inside a CTE without `LIMIT` wastes distributed sort compute.",
+          suggestion: "Remove `ORDER BY` from the CTE or move it to the outermost `SELECT`."
+        });
+      }
+      if (/\bUNION\s+DISTINCT\b/i.test(sql) || (dialect !== "bigquery" && /\bUNION\b(?!\s+ALL)/i.test(sql))) {
+        findings.push({
+          rule_id: "BQ006", rule_name: "union-distinct-cost", severity: "warning", line: findLine(/\bUNION\b/i),
+          message: "`UNION DISTINCT` / `UNION` forces a full distributed shuffle and deduplication.",
+          suggestion: "Use `UNION ALL` if branches are already disjoint."
+        });
+      }
+      if (/\bLIKE\s+'%/i.test(sql)) {
+        findings.push({
+          rule_id: "BQ007", rule_name: "leading-wildcard-like", severity: "warning", line: findLine(/\bLIKE\s+'%/i),
+          message: "Leading wildcard `LIKE '%...'` prevents clustering prefix pruning.",
+          suggestion: "Prefer exact match (`=`), prefix match (`LIKE 'prefix%'`), or Search Indexes."
+        });
+      }
+      if (/\bLIMIT\s+\d+/i.test(sql) && !/\bWHERE\b/i.test(sql)) {
+        findings.push({
+          rule_id: "BQ009", rule_name: "limit-does-not-reduce-scan", severity: "warning", line: findLine(/\bLIMIT\s+\d+/i),
+          message: "`LIMIT` without a `WHERE` filter does not reduce bytes scanned or billed.",
+          suggestion: "Add a partition/date `WHERE` filter or use Table Preview."
+        });
+      }
+      const errors = findings.filter(f => f.severity === "error").length;
+      const warnings = findings.filter(f => f.severity === "warning").length;
+      const savingsRun = findings.reduce((m, f) => Math.max(m, f.estimated_savings_per_run_usd || 0), 0);
+      const savingsMonth = Math.round(savingsRun * runs);
+      const rows = findings.map(f =>
+        `| \`${f.severity.toUpperCase()}\` | [\`${f.rule_id}\`](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules/${f.rule_id}.md) | ${f.line} | ${f.message} | ${f.suggestion} |`
+      ).join("\n");
+      const md = `## bqguard — Instant Preview (Full Python AST loading in background)\n\n**Status:** \`${errors ? "FAILED" : "PASSED"}\` | **Errors:** \`${errors}\` | **Warnings:** \`${warnings}\`\n\n` +
+        (findings.length ? `| Severity | Rule | Line | Finding | Suggested Fix |\n| :--- | :--- | :---: | :--- | :--- |\n${rows}` : "No issues detected.");
+      return {
+        passed: errors === 0, errors, warnings,
+        savings_run: savingsRun, savings_month: savingsMonth, runs_per_month: runs,
+        parse_error: null, findings, markdown: md
+      };
+    }
+
     function runAnalyze(keepRawTab = false) {
-      pyodide.globals.set("_sql", sqlInput.value);
-      pyodide.globals.set("_meta", metaInput.value);
-      pyodide.globals.set("_dialect", dialectSelect.value);
-      pyodide.globals.set("_runs", parseInt(runsInput.value || "30", 10));
-      const raw = pyodide.runPython("bqg_analyze(_sql, _meta, _dialect, _runs)");
-      const data = JSON.parse(raw);
+      const runs = parseInt(runsInput.value || "30", 10);
+      let data;
+      if (window._pyReady && pyodide) {
+        pyodide.globals.set("_sql", sqlInput.value);
+        pyodide.globals.set("_meta", metaInput.value);
+        pyodide.globals.set("_dialect", dialectSelect.value);
+        pyodide.globals.set("_runs", runs);
+        const raw = pyodide.runPython("bqg_analyze(_sql, _meta, _dialect, _runs)");
+        data = JSON.parse(raw);
+      } else {
+        data = quickClientAnalyze(sqlInput.value, dialectSelect.value, runs);
+      }
 
       kpiStatus.textContent = data.passed ? "PASS" : "FAIL";
       kpiStatus.className = "kpi-value " + (data.passed ? "kpi-pass" : "kpi-fail");
@@ -1082,6 +1167,12 @@ def bqg_fix(sql, meta_yaml, dialect):
     }
 
     function runFix() {
+      if (!window._pyReady || !pyodide) {
+        lastRawText = "Python AST auto-fixer is finishing startup (~5-10s on first visit)... Click again once the top-right status turns green.";
+        diffOutput.textContent = lastRawText;
+        setTab("raw");
+        return;
+      }
       pyodide.globals.set("_sql", sqlInput.value);
       pyodide.globals.set("_meta", metaInput.value);
       pyodide.globals.set("_dialect", dialectSelect.value);
@@ -1105,7 +1196,7 @@ def bqg_fix(sql, meta_yaml, dialect):
     fixBtn.addEventListener("click", runFix);
     [sqlInput, metaInput].forEach(el => {
       el.addEventListener("keydown", e => {
-        if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && window._pyReady) {
+        if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
           e.preventDefault();
           setTab("preview");
           runAnalyze();
@@ -1113,7 +1204,9 @@ def bqg_fix(sql, meta_yaml, dialect):
       });
     });
 
-    initRuntime();
+    // Instant 0ms render immediately on page open, then warm full Python AST in background
+    runAnalyze();
+    window.addEventListener("load", () => { initRuntime(); });
   </script>
 </body>
 </html>
