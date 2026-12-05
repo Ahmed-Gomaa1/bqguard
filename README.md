@@ -134,7 +134,7 @@ Every CI run executes a **52-query curated Golden Corpus** ([tests/test_v5_accur
 | Benchmark | Result | Details |
 | :--- | :---: | :--- |
 | **Curated Golden Corpus (52 queries)** | **`100.0%` Precision / `100.0%` Recall** | `26` clean queries (`0` FP) + `26` anti-pattern queries (`0` FN) covering all 14 static rules (`BQ001`–`BQ015` excl. `BQ008`) |
-| **3 Public dbt Repos Sanity Check** | **89 parsed (129 scanned) in 391 ms** | Tested on `jaffle-shop`, `dbt_stripe`, `dbt_github` with mocked table sizes (`0` crashes, 22 manually reviewed findings: 16 TP, 6 debatable staging warnings) — see [docs/BENCHMARK.md](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/BENCHMARK.md) |
+| **3 Public dbt Repos (`dbt compile`)** | **125/125 parsed (`0` parse errors) in 1.18s** | Real `dbt compile` on `jaffle-shop` (13), `dbt_stripe` (65), `dbt_github` (47) with mocked table sizes (`34` manually reviewed findings: `22` TP, `12` debatable/date_spine idioms, `0` crashes) — see [docs/BENCHMARK.md](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/BENCHMARK.md) |
 | **Automated Test Suite** | **77 tests** | Verified across Python `3.10`, `3.11`, `3.12`, and `3.13` on every PR |
 
 ---
