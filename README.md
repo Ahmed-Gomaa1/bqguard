@@ -5,8 +5,8 @@
 
 [![PyPI version](https://img.shields.io/pypi/v/bqguard.svg)](https://pypi.org/project/bqguard/)
 [![CI Tests](https://github.com/Ahmed-Gomaa1/bqguard/actions/workflows/ci.yml/badge.svg)](https://github.com/Ahmed-Gomaa1/bqguard/actions/workflows/ci.yml)
-[![Golden Corpus Precision](https://img.shields.io/badge/precision-100%25%20(Golden%20Corpus)-brightgreen.svg)](#golden-corpus-accuracy)
-[![Golden Corpus Recall](https://img.shields.io/badge/recall-100%25%20(Golden%20Corpus)-brightgreen.svg)](#golden-corpus-accuracy)
+[![Golden Corpus Precision](https://img.shields.io/badge/precision-100%25%20(52--query%20corpus)-brightgreen.svg)](#golden-corpus-accuracy)
+[![Golden Corpus Recall](https://img.shields.io/badge/recall-100%25%20(52--query%20corpus)-brightgreen.svg)](#golden-corpus-accuracy)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/LICENSE)
 
@@ -88,7 +88,7 @@ SELECT
 FROM `prod.analytics.legacy_checkouts`
 ```
 
-Without a guardrail, `EXTRACT(YEAR FROM e.event_timestamp)` disables partition pruning and `SELECT *` inside the CTE scans every column—billing **4.5 TB (~$28/run, ~$20,000/month)** on an hourly schedule.
+Without a guardrail, `EXTRACT(YEAR FROM e.event_timestamp)` disables partition pruning and `SELECT *` inside the CTE scans every column—billing **4.5 TB (~$27.47/run, ~$19.4k/month** on an hourly schedule of 720 runs/month).
 
 Running `bqguard check examples/sql/bad_hourly_checkouts.sql --metadata examples/metadata.yaml --fix-dry-run` catches every issue in under a second (while ignoring the 2 MB `dim_countries` table) and produces a **surgical diff** that preserves comments and formatting:
 
@@ -113,9 +113,9 @@ Running `bqguard check examples/sql/bad_hourly_checkouts.sql --metadata examples
 ```markdown
 ## bqguard — BigQuery Cost & Performance Report
 
-**Status:** `FAILED` | **Queries:** `1` | **Errors:** `3` | **Warnings:** `3`
+**Status:** `FAILED` | **Queries:** `1` | **Errors:** `2` | **Warnings:** `1`
 **PR Cost Diff vs `origin/main`:** `$27.47` -> `$0.46` **`-$27.01 / run (-98.3%)`**
-**Est. Potential Savings:** ~`$30.09 / run` (~`$21,665 / month` at `720` runs/mo)
+**Est. Potential Savings (deduplicated per table):** ~`$27.01 / run` (~`$19,447 / month` at `720` runs/mo)
 
 | Severity | Confidence | Rule | Line | Est. Savings / Run | Finding |
 | :--- | :---: | :--- | :---: | :---: | :--- |
@@ -123,18 +123,19 @@ Running `bqguard check examples/sql/bad_hourly_checkouts.sql --metadata examples
 | `ERROR` | `high` | [`BQ001`](docs/rules/BQ001.md) | 3 | ~`$20.60` (`$27.47` -> `$6.87`) | `SELECT e.*` reads `4.39 TB`. Heaviest columns: `payload_json` (2.05 TB), `raw_headers` (1.17 TB) |
 | `WARN` | `high` | [`BQ005`](docs/rules/BQ005.md) | 11 | - | `ORDER BY` inside CTE `sorted_events` has no `LIMIT` |
 ```
+*(Note: `BQ001` and `BQ003` overlap on the same `4.5 TB` table, so `bqguard` deduplicates savings per table and caps total per-query savings at `$27.01/run` rather than double-counting.)*
 
 ---
 
 ## Golden Corpus Accuracy
 
-Every CI run executes a curated Golden Corpus ([tests/test_v5_accuracy_and_rules.py](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/tests/test_v5_accuracy_and_rules.py)) covering clean queries (small tables, `COUNT(*)`, `UNNEST`, `LIKE 'prefix%'`, `ORDER BY ... LIMIT`, `UNION ALL`) alongside true cost anti-patterns (`BQ001`–`BQ015`):
+Every CI run executes a **52-query curated Golden Corpus** ([tests/test_v5_accuracy_and_rules.py](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/tests/test_v5_accuracy_and_rules.py)) covering **all 14 static rules** (`BQ001`–`BQ015`, excl. live dry-run `BQ008`) alongside real-world false-positive traps (`COUNT(*)`, small tables, `UNNEST`, `OVER (... ORDER BY)`, `ARRAY_AGG(... ORDER BY)`, multi-level CTE pushdown, `SELECT DISTINCT` without `GROUP BY`, clean dbt incrementals), plus a **real-world `dbt-labs/jaffle-shop` benchmark** ([tests/test_realworld_dbt_benchmark.py](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/tests/test_realworld_dbt_benchmark.py)):
 
-| Metric | Score | Details |
+| Benchmark | Result | Details |
 | :--- | :---: | :--- |
-| **Precision** | **`100.0%`** | `10` True Positives, **`0` False Positives** across 7 clean queries + 9 anti-pattern queries |
-| **Recall** | **`100.0%`** | `10` True Positives, **`0` False Negatives** |
-| **Regression Suite** | **75+ tests** | Verified across Python `3.10`, `3.11`, `3.12`, and `3.13` on every PR |
+| **Curated Golden Corpus (52 queries)** | **`100.0%` Precision / `100.0%` Recall** | `26` clean queries (`0` False Positives) + `26` anti-pattern queries (`0` False Negatives) covering all 14 static rules |
+| **`dbt-labs/jaffle-shop` (5 models)** | **`0` False Positives** | `stg_customers`, `stg_orders`, `stg_payments`, `customers`, `orders` all pass cleanly |
+| **Automated Test Suite** | **77 tests** | Verified across Python `3.10`, `3.11`, `3.12`, and `3.13` on every PR |
 
 ---
 
@@ -393,7 +394,7 @@ Drop `bqguard` into any Pull Request workflow in a few lines:
   with:
     fetch-depth: 0
 
-- uses: Ahmed-Gomaa1/bqguard@v0.8.0
+- uses: Ahmed-Gomaa1/bqguard@v0.8.1
   with:
     metadata: metadata.yaml
     preset: balanced
@@ -428,7 +429,7 @@ Add to your repository's `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/Ahmed-Gomaa1/bqguard
-    rev: v0.8.0
+    rev: v0.8.1
     hooks:
       - id: bqguard
         args: ["--metadata", "metadata.yaml"]
@@ -472,7 +473,7 @@ bqguard ui --port 8765
 ## Development & Testing
 
 ```bash
-# Run the full test suite (76 tests covering BQ001-BQ015, confidence scoring, warehouse adapters, Snowflake EXPLAIN, Databricks Delta health, JOBS spend ranking, PR cost diff & monthly budget gate, GitHub suggestions, surgical patching, dbt, git, baseline, SARIF, Golden Corpus, and Web UI)
+# Run the full test suite (77 tests covering BQ001-BQ015, 52-query Golden Corpus, dbt jaffle-shop benchmark, confidence scoring, warehouse adapters, Snowflake EXPLAIN, Databricks Delta health, JOBS spend ranking, PR cost diff & monthly budget gate, GitHub suggestions, surgical patching, dbt, git, baseline, SARIF, and Web UI)
 pytest -v
 ```
 

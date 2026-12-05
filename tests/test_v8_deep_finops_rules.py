@@ -211,9 +211,11 @@ def test_v8_adversarial_edge_cases_and_sarif_15_rules() -> None:
     import json
     from bqguard.reporters.sarif import render_sarif
 
+    from bqguard import __version__
+
     runner = CliRunner()
     v = runner.invoke(main, ["--version"])
-    assert v.exit_code == 0 and "0.8.0" in v.output
+    assert v.exit_code == 0 and __version__ in v.output
 
     r_rules = runner.invoke(main, ["rules"])
     for i in range(1, 16):
