@@ -129,12 +129,12 @@ Running `bqguard check examples/sql/bad_hourly_checkouts.sql --metadata examples
 
 ## Golden Corpus Accuracy
 
-Every CI run executes a **52-query curated Golden Corpus** ([tests/test_v5_accuracy_and_rules.py](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/tests/test_v5_accuracy_and_rules.py)) covering **all 14 static rules** (`BQ001`–`BQ015`, excl. live dry-run `BQ008`) alongside real-world false-positive traps (`COUNT(*)`, small tables, `UNNEST`, `OVER (... ORDER BY)`, `ARRAY_AGG(... ORDER BY)`, multi-level CTE pushdown, `SELECT DISTINCT` without `GROUP BY`, clean dbt incrementals), plus a **real-world `dbt-labs/jaffle-shop` benchmark** ([tests/test_realworld_dbt_benchmark.py](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/tests/test_realworld_dbt_benchmark.py)):
+Every CI run executes a **52-query curated Golden Corpus** ([tests/test_v5_accuracy_and_rules.py](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/tests/test_v5_accuracy_and_rules.py)) covering **all 14 static rules** (`BQ001`–`BQ015`, excl. live dry-run `BQ008`) alongside false-positive traps (`COUNT(*)`, small tables, `UNNEST`, `OVER (... ORDER BY)`, `ARRAY_AGG(... ORDER BY)`, multi-level CTE pushdown, `SELECT DISTINCT` without `GROUP BY`, clean dbt incrementals), plus a **real-world sanity check across 3 public dbt repos** ([docs/BENCHMARK.md](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/BENCHMARK.md)):
 
 | Benchmark | Result | Details |
 | :--- | :---: | :--- |
-| **Curated Golden Corpus (52 queries)** | **`100.0%` Precision / `100.0%` Recall** | `26` clean queries (`0` False Positives) + `26` anti-pattern queries (`0` False Negatives) covering all 14 static rules |
-| **3 Public Open-Source dbt Repos (129 models)** | **`0` False Positives (391 ms)** | Tested on `dbt-labs/jaffle-shop`, `fivetran/dbt_stripe`, and `fivetran/dbt_github` — see [docs/BENCHMARK.md](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/BENCHMARK.md) |
+| **Curated Golden Corpus (52 queries)** | **`100.0%` Precision / `100.0%` Recall** | `26` clean queries (`0` FP) + `26` anti-pattern queries (`0` FN) covering all 14 static rules (`BQ001`–`BQ015` excl. `BQ008`) |
+| **3 Public dbt Repos Sanity Check** | **89 parsed (129 scanned) in 391 ms** | Tested on `jaffle-shop`, `dbt_stripe`, `dbt_github` with mocked table sizes (`0` crashes, 22 manually reviewed findings: 16 TP, 6 debatable staging warnings) — see [docs/BENCHMARK.md](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/BENCHMARK.md) |
 | **Automated Test Suite** | **77 tests** | Verified across Python `3.10`, `3.11`, `3.12`, and `3.13` on every PR |
 
 ---
