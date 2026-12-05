@@ -89,7 +89,7 @@
 <body>
   <div class="toolbar">
     <div class="title">
-      <span>bqguard — 1080p Branding Video</span>
+      <span>bqguard v0.8.1 — 1080p Branding Video</span>
       <span class="pill">1920×1080 · 24s · 30fps</span>
     </div>
     <div class="actions">
@@ -162,35 +162,100 @@ function drawBackground(t, accentColor = 'rgba(56, 189, 248, 0.14)') {
 function drawShield(cx, cy, size, glow = '#38bdf8') {
   ctx.save();
   ctx.shadowColor = glow;
-  ctx.shadowBlur = 40;
+  ctx.shadowBlur = 42;
+
+  // Faceted split-tone shield (left & right halves matching docs/assets/logo.svg)
+  const topY = cy - size * 0.54;
+  const shoulderY = cy - size * 0.34;
+  const midY = cy + size * 0.08;
+  const botY = cy + size * 0.60;
+  const halfW = size * 0.46;
+  const midW = size * 0.42;
+
+  // Left facet (brighter sky-to-blue)
   ctx.beginPath();
-  ctx.moveTo(cx, cy - size * 0.56);
-  ctx.lineTo(cx + size * 0.46, cy - size * 0.34);
-  ctx.lineTo(cx + size * 0.42, cy + size * 0.14);
-  ctx.quadraticCurveTo(cx + size * 0.32, cy + size * 0.46, cx, cy + size * 0.62);
-  ctx.quadraticCurveTo(cx - size * 0.32, cy + size * 0.46, cx - size * 0.42, cy + size * 0.14);
-  ctx.lineTo(cx - size * 0.46, cy - size * 0.34);
+  ctx.moveTo(cx, topY);
+  ctx.lineTo(cx - halfW, shoulderY);
+  ctx.lineTo(cx - midW, midY);
+  ctx.quadraticCurveTo(cx - size * 0.30, cy + size * 0.44, cx, botY);
   ctx.closePath();
-  const g = ctx.createLinearGradient(cx, cy - size * 0.56, cx, cy + size * 0.62);
-  g.addColorStop(0, '#0ea5e9');
-  g.addColorStop(1, '#1d4ed8');
-  ctx.fillStyle = g;
+  const gL = ctx.createLinearGradient(cx - halfW, topY, cx, botY);
+  gL.addColorStop(0, '#38bdf8');
+  gL.addColorStop(1, '#2563eb');
+  ctx.fillStyle = gL;
   ctx.fill();
-  ctx.lineWidth = 4;
+
+  // Right facet (deeper cobalt-to-indigo)
+  ctx.shadowBlur = 0;
+  ctx.beginPath();
+  ctx.moveTo(cx, topY);
+  ctx.lineTo(cx + halfW, shoulderY);
+  ctx.lineTo(cx + midW, midY);
+  ctx.quadraticCurveTo(cx + size * 0.30, cy + size * 0.44, cx, botY);
+  ctx.closePath();
+  const gR = ctx.createLinearGradient(cx, topY, cx + halfW, botY);
+  gR.addColorStop(0, '#0284c7');
+  gR.addColorStop(1, '#1e3a8a');
+  ctx.fillStyle = gR;
+  ctx.fill();
+
+  // Crisp outer rim
+  ctx.beginPath();
+  ctx.moveTo(cx, topY);
+  ctx.lineTo(cx + halfW, shoulderY);
+  ctx.lineTo(cx + midW, midY);
+  ctx.quadraticCurveTo(cx + size * 0.30, cy + size * 0.44, cx, botY);
+  ctx.quadraticCurveTo(cx - size * 0.30, cy + size * 0.44, cx - midW, midY);
+  ctx.lineTo(cx - halfW, shoulderY);
+  ctx.closePath();
+  ctx.lineWidth = Math.max(2.5, size * 0.022);
   ctx.strokeStyle = '#7dd3fc';
   ctx.stroke();
 
-  // Checkmark inside shield
-  ctx.shadowBlur = 0;
+  // Partition-pruning horizontal slices inside shield
+  const sliceW = size * 0.44;
+  const sliceH = size * 0.09;
+  const slices = [
+    { y: cy - size * 0.22, fill: 'rgba(224, 242, 254, 0.92)' },
+    { y: cy - size * 0.05, fill: 'rgba(125, 211, 252, 0.60)' },
+    { y: cy + size * 0.12, fill: 'rgba(125, 211, 252, 0.28)' },
+  ];
+  slices.forEach(sl => {
+    roundRect(cx - sliceW / 2, sl.y, sliceW, sliceH, sliceH / 2);
+    ctx.fillStyle = sl.fill;
+    ctx.fill();
+  });
+
+  // Emerald hexagon checkmark badge (bottom-right)
+  const bx = cx + size * 0.28;
+  const by = cy + size * 0.30;
+  const br = size * 0.22;
   ctx.beginPath();
-  ctx.moveTo(cx - size * 0.18, cy + size * 0.02);
-  ctx.lineTo(cx - size * 0.03, cy + size * 0.17);
-  ctx.lineTo(cx + size * 0.22, cy - size * 0.13);
-  ctx.lineWidth = 10;
+  for (let i = 0; i < 6; i++) {
+    const ang = (Math.PI / 3) * i - Math.PI / 6;
+    const px = bx + br * Math.cos(ang);
+    const py = by + br * Math.sin(ang);
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fillStyle = '#10b981';
+  ctx.fill();
+  ctx.lineWidth = Math.max(2, size * 0.018);
+  ctx.strokeStyle = '#060b16';
+  ctx.stroke();
+
+  // Crisp white checkmark inside emerald hexagon
+  ctx.beginPath();
+  ctx.moveTo(bx - br * 0.42, by + br * 0.02);
+  ctx.lineTo(bx - br * 0.10, by + br * 0.34);
+  ctx.lineTo(bx + br * 0.44, by - br * 0.28);
+  ctx.lineWidth = Math.max(3, size * 0.042);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = '#f8fafc';
+  ctx.strokeStyle = '#ffffff';
   ctx.stroke();
+
   ctx.restore();
 }
 
@@ -212,7 +277,7 @@ function drawPill(x, y, text, bg, fg, border) {
   return pw;
 }
 
-// SCENE 1 (0 - 5s): The $20,000/month SQL mistake
+// SCENE 1 (0 - 5s): The ~$19.8k/month SQL mistake
 function renderScene1(t) {
   const lt = t;
   drawBackground(t, 'rgba(239, 68, 68, 0.16)');
@@ -247,13 +312,13 @@ function renderScene1(t) {
 
   ctx.font = '500 28px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.fillStyle = '#f87171';
-  ctx.fillText('✖  Non-SARGable filter disables BigQuery partition pruning  →  Full 4.5 TB scan every hour', cx + 52, cy + 165);
+  ctx.fillText('✖  Non-SARGable filter disables BigQuery partition pruning  →  Full 4.39 TB scan every hour', cx + 52, cy + 165);
   ctx.restore();
 
   // Cost counter
   const a3 = easeOut((lt - 1.5) / 0.6);
   const billProgress = easeOut((lt - 1.7) / 2.2);
-  const bill = Math.round(billProgress * 20250);
+  const bill = Math.round(billProgress * 19778);
   ctx.save();
   ctx.globalAlpha = a3;
   ctx.textAlign = 'center';
@@ -266,7 +331,7 @@ function renderScene1(t) {
 
   ctx.font = '500 34px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.fillStyle = '#cbd5e1';
-  ctx.fillText('4.5 TB × $6.25/TB ≈ $28/run × 24 runs/day — from one query.', W / 2, 765);
+  ctx.fillText('4.39 TB × $6.25/TB = $27.47/run × 720 hourly runs/mo — from one query.', W / 2, 765);
 
   ctx.font = '600 30px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.fillStyle = '#94a3b8';
@@ -301,14 +366,14 @@ function renderScene2(t) {
 
   ctx.font = '500 30px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.fillStyle = '#94a3b8';
-  ctx.fillText('Stop expensive queries BEFORE they merge into production.', W / 2, 715);
+  ctx.fillText('Stop expensive queries BEFORE they merge — zero cloud credentials required.', W / 2, 715);
   ctx.restore();
 
   // Feature pills
   const aPills = easeOut((lt - 1.4) / 0.7);
   ctx.save();
   ctx.globalAlpha = aPills;
-  const tags = ['BigQuery', 'Snowflake', 'Databricks SQL', 'dbt Native', 'SARIF 2.1.0', 'Offline CI'];
+  const tags = ['15 Rules (BQ001–BQ015)', 'BigQuery', 'Snowflake', 'Databricks SQL', 'dbt Native', 'Budget Gate'];
   let totalW = 0;
   ctx.font = '600 24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   const widths = tags.map(tag => ctx.measureText(tag).width + 38);
@@ -354,18 +419,18 @@ function renderScene3(t) {
   ctx.fillText('bqguard — Pull Request Guardrail', tx + 135, ty + 35);
 
   // Typed command
-  const fullCmd = '$ bqguard check examples/sql --metadata metadata.yaml';
-  const typedLen = Math.min(fullCmd.length, Math.floor(lt * 42));
-  ctx.font = '600 30px Consolas, monospace';
+  const fullCmd = '$ bqguard check examples/sql --metadata metadata.yaml --runs-per-month 720';
+  const typedLen = Math.min(fullCmd.length, Math.floor(lt * 54));
+  ctx.font = '600 28px Consolas, monospace';
   ctx.fillStyle = '#38bdf8';
   ctx.fillText(fullCmd.slice(0, typedLen) + (lt < 1.5 ? '▋' : ''), tx + 44, ty + 120);
 
   const findings = [
-    { at: 1.5, badge: 'ERROR', color: '#ef4444', code: 'BQ001 (L3)', text: 'SELECT e.* on user_events (4.39 TB) inflates bytes billed' },
-    { at: 2.1, badge: 'ERROR', color: '#ef4444', code: 'BQ003 (L7)', text: 'Non-SARGable EXTRACT(YEAR FROM event_timestamp) = 2026' },
-    { at: 2.7, badge: 'ERROR', color: '#ef4444', code: 'BQ002 (L22)', text: 'Missing WHERE partition filter on legacy_checkouts (120 GB)' },
-    { at: 3.3, badge: 'WARN ', color: '#f59e0b', code: 'BQ005 (L9)', text: 'ORDER BY without LIMIT inside CTE sorted_events' },
-    { at: 3.9, badge: 'PASS ', color: '#22c55e', code: 'SMART', text: 'dim_countries (2 MB) & CROSS JOIN UNNEST() ignored — 0 false positives' },
+    { at: 1.5, badge: 'ERROR', color: '#ef4444', code: 'BQ001 (L3)', text: 'SELECT e.* on user_events (4.39 TB) · confidence: high' },
+    { at: 2.1, badge: 'ERROR', color: '#ef4444', code: 'BQ003 (L7)', text: 'Non-SARGable EXTRACT(YEAR FROM event_timestamp) · confidence: high' },
+    { at: 2.7, badge: 'ERROR', color: '#ef4444', code: 'BQ002 (L22)', text: 'Missing partition filter on legacy_checkouts (120 GB) · confidence: high' },
+    { at: 3.3, badge: 'WARN ', color: '#f59e0b', code: 'BQ005 (L9)', text: 'ORDER BY without LIMIT inside CTE sorted_events · confidence: high' },
+    { at: 3.9, badge: 'SMART', color: '#22c55e', code: 'GATE ', text: 'dim_countries (2 MB) & CROSS JOIN UNNEST() ignored · Budget Gate ready' },
   ];
 
   findings.forEach((f, idx) => {
@@ -449,9 +514,9 @@ function renderScene4(t) {
   ctx.globalAlpha = aCard;
 
   const cards = [
-    { x: 140, label: 'BEFORE', value: '4.50 TB', sub: '~$28.13 / run', color: '#ef4444' },
-    { x: 700, label: 'AFTER', value: '18 GB', sub: '~$0.11 / run', color: '#22c55e' },
-    { x: 1260, label: 'SAVINGS', value: '99.6%', sub: 'Verified by AST', color: '#38bdf8' },
+    { x: 140, label: 'BEFORE', value: '$27.47', sub: '4.39 TB / run  ·  $19,778/mo', color: '#ef4444' },
+    { x: 700, label: 'AFTER', value: '$0.46', sub: '73.6 GB / run  ·  $331/mo', color: '#22c55e' },
+    { x: 1260, label: 'NET SAVINGS', value: '-98.3%', sub: '-$27.01/run  ·  ~$19.4k/mo', color: '#38bdf8' },
   ];
   cards.forEach(c => {
     roundRect(c.x, 650 + (1 - aCard) * 20, 520, 260, 20);
@@ -493,7 +558,7 @@ function renderScene5(t) {
   ctx.fillText('Protect your warehouse before merge.', W / 2, 425);
 
   // pip install box
-  const bx = 540, by = 490, bw = 840, bh = 128;
+  const bx = 540, by = 475, bw = 840, bh = 118;
   roundRect(bx, by, bw, bh, 20);
   ctx.fillStyle = '#0b1120';
   ctx.fill();
@@ -504,17 +569,29 @@ function renderScene5(t) {
   ctx.stroke();
   ctx.shadowBlur = 0;
 
-  ctx.font = '700 54px Consolas, monospace';
+  ctx.font = '700 52px Consolas, monospace';
   ctx.fillStyle = '#38bdf8';
-  ctx.fillText('$ pip install bqguard', W / 2, by + 82);
+  ctx.fillText('$ pip install bqguard', W / 2, by + 76);
 
-  ctx.font = '600 32px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  // Live Playground badge
+  const pbx = 620, pby = 622, pbw = 680, pbh = 62;
+  roundRect(pbx, pby, pbw, pbh, 31);
+  ctx.fillStyle = 'rgba(16, 185, 129, 0.14)';
+  ctx.fill();
+  ctx.strokeStyle = '#10b981';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.font = '700 30px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillStyle = '#6ee7b7';
+  ctx.fillText('Live Playground  →  bqguard.pages.dev', W / 2, pby + 41);
+
+  ctx.font = '600 30px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.fillStyle = '#e2e8f0';
-  ctx.fillText('github.com/Ahmed-Gomaa1/bqguard   •   pypi.org/project/bqguard', W / 2, 725);
+  ctx.fillText('github.com/Ahmed-Gomaa1/bqguard   •   pypi.org/project/bqguard', W / 2, 755);
 
-  ctx.font = '500 28px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.font = '500 26px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   ctx.fillStyle = '#94a3b8';
-  ctx.fillText('Open Source (MIT)  •  v0.4.0  •  Python 3.10+  •  CLI + GitHub Actions + SARIF + Web UI', W / 2, 795);
+  ctx.fillText('Open Source (MIT)  •  v0.8.1  •  15 Rules  •  CLI + GitHub Actions + Pre-Commit + SARIF', W / 2, 815);
   ctx.restore();
 }
 
@@ -568,10 +645,10 @@ function startExport() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'bqguard_branding_promo_1080p.webm';
+    a.download = 'bqguard_v0.8.1_promo_1080p.webm';
     a.click();
     URL.revokeObjectURL(url);
-    document.getElementById('status-text').textContent = 'Export complete! Downloaded bqguard_branding_promo_1080p.webm (ready for LinkedIn).';
+    document.getElementById('status-text').textContent = 'Export complete! Downloaded bqguard_v0.8.1_promo_1080p.webm (ready for LinkedIn).';
     document.getElementById('btn-export').disabled = false;
   };
 
