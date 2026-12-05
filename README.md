@@ -134,7 +134,7 @@ Every CI run executes a **52-query curated Golden Corpus** ([tests/test_v5_accur
 | Benchmark | Result | Details |
 | :--- | :---: | :--- |
 | **Curated Golden Corpus (52 queries)** | **`100.0%` Precision / `100.0%` Recall** | `26` clean queries (`0` False Positives) + `26` anti-pattern queries (`0` False Negatives) covering all 14 static rules |
-| **`dbt-labs/jaffle-shop` (5 models)** | **`0` False Positives** | `stg_customers`, `stg_orders`, `stg_payments`, `customers`, `orders` all pass cleanly |
+| **3 Public Open-Source dbt Repos (129 models)** | **`0` False Positives (391 ms)** | Tested on `dbt-labs/jaffle-shop`, `fivetran/dbt_stripe`, and `fivetran/dbt_github` — see [docs/BENCHMARK.md](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/BENCHMARK.md) |
 | **Automated Test Suite** | **77 tests** | Verified across Python `3.10`, `3.11`, `3.12`, and `3.13` on every PR |
 
 ---
