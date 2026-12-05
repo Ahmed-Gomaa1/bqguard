@@ -1,41 +1,45 @@
-# bqguard Real-World Public dbt Sanity Check & Benchmark
+# bqguard Real-World Public dbt Benchmark (`dbt compile` + `--dbt-dir`)
 
-To verify that `bqguard` runs cleanly without crashing or producing noisy alerts on real-world SQL outside our internal test suite, we scanned **129 `.sql` models** (with **89 parsed models**) across 3 widely used open-source dbt repositories:
+To validate **real-world parsing reliability, speed, and signal-to-noise ratio** on real production dbt code outside our internal test suite, we ran **real `dbt deps` + `dbt compile`** (`dbt-core 1.12.0` with `dbt-duckdb 1.10.1` `:memory:`) on 3 widely used open-source dbt repositories, then executed `bqguard` directly against each project's compiled `target/manifest.json`:
 
-1. [**`dbt-labs/jaffle-shop`**](https://github.com/dbt-labs/jaffle-shop) (`13` scanned, `13` parsed)
-2. [**`fivetran/dbt_stripe`**](https://github.com/fivetran/dbt_stripe) (`69` scanned, `40` parsed)
-3. [**`fivetran/dbt_github`**](https://github.com/fivetran/dbt_github) (`47` scanned, `36` parsed)
+1. [**`dbt-labs/jaffle-shop`**](https://github.com/dbt-labs/jaffle-shop) — `13` compiled models
+2. [**`fivetran/dbt_stripe`**](https://github.com/fivetran/dbt_stripe) — `65` compiled models
+3. [**`fivetran/dbt_github`**](https://github.com/fivetran/dbt_github) — `47` compiled models
 
-> **Transparency Note:** Treat this as a **real-world stability & sanity check, not a production precision claim**:
-> - **Synthetic table sizes were used:** Staging/intermediate models (`stg_*`, `int_*`) were mocked at `0.2 GB`, mart/fact models at `250 GB`, and raw `source()` tables were left uncatalogued (unknown size).
-> - **No partition columns were mocked**, so partition rules (`BQ002`, `BQ003`) were **not** exercised by this run (they are verified in our 52-query Golden Corpus instead).
-> - **40 of 129 models** (in `dbt_stripe` and `dbt_github`) used custom Fivetran macros (`CAST(... AS {{ dbt.type_string() }})`, `fivetran_utils.union_data(...)`) that require a full `dbt compile` with a warehouse/DuckDB adapter; lightweight Jinja stripping was used here, so only the **89 cleanly parsed models** were evaluated by AST rules.
+> **Methodology & Transparency Note (Mocked Metadata):**
+> - **All 125 models were compiled by real `dbt compile`** (`0` parse errors across all 125 compiled SQL models).
+> - Because these repos were compiled against an empty `:memory:` DuckDB instance (no live warehouse sizes), **table sizes were mocked**: staging/intermediate/tmp models (`stg_*`, `int_*`, `*_tmp`) at `0.2 GB`, mart/fact models at `250 GB`, and raw `source()` tables left uncatalogued (unknown size).
+> - **No `partition_column` metadata was mocked**, so partition-pruning rules (`BQ002`, `BQ003`) were **not** exercised by this run (they are verified in our [52-query curated Golden Corpus](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/tests/test_v5_accuracy_and_rules.py)).
+> - Treat this benchmark as a **real-world dbt compatibility, speed, and manual-review sanity check**—not a live warehouse precision claim.
 
 ---
 
-## Summary Results (`89` Parsed / `129` Scanned)
+## Summary Results (`125 / 125` Compiled & Parsed · `0` Parse Errors)
 
-| Repository | Scanned `.sql` | Uncompiled Jinja Caught | Parsed Models | Analysis Time | Findings (`Total`) | Manual Review Breakdown |
-| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| **`dbt-labs/jaffle-shop`** | 13 | 13 / 13 | **13** | **87.3 ms** | 8 (`BQ001`) | 2 mart `SELECT *` (`true positive` under 250 GB assumption), 6 staging `SELECT *` (`debatable / style-cost warning`, auto-downgraded to `warning` + `medium` confidence) |
-| **`fivetran/dbt_stripe`** | 69 | 69 / 69 | **40** | **180.7 ms** | 7 (`5 BQ001`, `2 BQ013`) | 5 `SELECT *` on mocked 250 GB `stripe__balance_transactions` (`true positive`), 2 wrapped JOIN keys in `int_stripe__account_daily.sql` (`true positive`) |
-| **`fivetran/dbt_github`** | 47 | 47 / 47 | **36** | **123.5 ms** | 7 (`5 BQ001`, `2 BQ011`) | 5 `SELECT *` on mocked 250 GB marts (`true positive`), 2 repeated CTE scans (`pull_requests` 3x, `github_issues` 2x in `github__daily_metrics.sql` — `true positive`) |
-| **Total** | **129** | **129 / 129** | **89** | **391.5 ms** | **22** (`12` errors, `10` warnings) | **16 true positives** (under mocked sizes) + **6 debatable staging warnings**, **0 crashes** |
+| Repository | Compiled Models | Parse Errors | Analysis Time | Total Findings | Manual Review Classification |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **`dbt-labs/jaffle-shop`** | **13 / 13** | **0** | **91.0 ms** | 8 (`BQ001`) | `2` true positives (250 GB marts) · `6` debatable staging `SELECT *` (auto-downgraded to `warning`, `confidence: medium`) |
+| **`fivetran/dbt_stripe`** | **65 / 65** | **0** | **683.7 ms** | 19 (`7 BQ001`, `6 BQ004`, `3 BQ013`, `2 BQ005`, `1 BQ011`) | `13` true positives (`BQ001`, `BQ005`, `BQ011`, `BQ013`) · `6` intentional `dbt_utils.date_spine` `CROSS JOIN`s (`BQ004`) |
+| **`fivetran/dbt_github`** | **47 / 47** | **0** | **408.3 ms** | 7 (`5 BQ001`, `2 BQ011`) | `7` true positives (`5` mart `SELECT *` + `2` repeated CTE scans in `github__daily_metrics.sql`) |
+| **Total** | **125 / 125 (100%)** | **0** | **1,183.0 ms (1.18s)** | **34** | **`22` true positives** (under mocked sizes) · **`12` debatable / intentional dbt idioms** · **`0` crashes** |
 
 ---
 
 ## Manual Review of Notable Findings
 
-| File | Rule | Classification | Why |
+| File | Rule | Classification | Details |
 | :--- | :---: | :---: | :--- |
-| `fivetran/dbt_github/models/github__daily_metrics.sql` | `BQ011` | **True Positive** | CTE `pull_requests` is referenced **3 times** and `github_issues` **2 times**; in BigQuery, unmaterialized CTEs referenced multiple times can cause redundant scans. |
-| `fivetran/dbt_stripe/models/intermediate/int_stripe__account_daily.sql` | `BQ013` | **True Positive** | Function/cast-wrapped JOIN predicate over a large table prevents hash/cluster join optimizations. |
-| `dbt-labs/jaffle-shop/models/staging/stg_*.sql` | `BQ001` | **Debatable (Style/Cost Warning)** | `SELECT *` in dbt staging views is a common idiom when source tables are small. Because source sizes were absent from the mocked catalog, `bqguard` downgraded all 6 to `warning` (`confidence: medium`) rather than blocking CI. |
+| `fivetran/dbt_github/models/github__daily_metrics.sql` | `BQ011` | **True Positive** | CTE `pull_requests` referenced **3 times** and `github_issues` **2 times**; in BigQuery, unmaterialized CTEs referenced multiple times can trigger redundant table scans. |
+| `fivetran/dbt_stripe/models/stripe__customer_overview.sql` | `BQ011` | **True Positive** | CTE `transactions_grouped` (reading `stripe__balance_transactions`) referenced **2 times**. |
+| `fivetran/dbt_stripe/models/intermediate/int_stripe__account_daily.sql` | `BQ013` | **True Positive** | JOIN keys wrapped in `CAST(DATE_TRUNC('day', ...) AS DATE)` force per-row conversion and bypass clustered/hash-join optimizations. |
+| `fivetran/dbt_stripe/models/intermediate/int_stripe__date_spine.sql` | `BQ005` | **True Positive** | `ORDER BY generated_number` inside `rawdata` CTE without `LIMIT` (wasted distributed sort; auto-fixable via `--fix`). |
+| `fivetran/dbt_stripe/models/intermediate/int_stripe__date_spine.sql` | `BQ004` | **Intentional Idiom (`date_spine`)** | `dbt_utils.date_spine` uses power-of-2 `CROSS JOIN` CTEs (`p1`, `p2`, ...) to generate calendar rows—an intentional Cartesian expansion best documented with `-- bqguard: ignore=BQ004 -- reason: dbt_utils.date_spine`. |
+| `dbt-labs/jaffle-shop/models/staging/stg_*.sql` | `BQ001` | **Debatable (Staging Idiom)** | `SELECT *` in dbt staging views over uncatalogued sources; `bqguard` automatically downgraded all 6 to `warning` (`confidence: medium`) so CI is never blocked without size metadata. |
 
 ---
 
-## What This Run Actually Proves
+## Key Takeaways
 
-- **Stability & Speed:** `bqguard` processed all 89 parsed production models in **391.5 ms** (~4.4 ms/model) with **0 unhandled crashes** and cleanly flagged **129/129** raw uncompiled Jinja files with actionable `--dbt-dir` guidance.
-- **Low Noise:** Across 89 real-world dbt models (including complex joins, aggregations, window functions, and multi-CTE pipelines), no spurious alerts fired for `BQ004`, `BQ005`, `BQ006`, `BQ007`, `BQ009`, `BQ012`, or `BQ014`.
-- **Honest Scope:** Partition-pruning rules (`BQ002`, `BQ003`) require real `partition_column` metadata and are tested in our [52-query curated Golden Corpus](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/tests/test_v5_accuracy_and_rules.py).
+- **100% Real dbt Compatibility:** All **125 / 125** models compiled via `dbt compile` across 3 popular open-source packages parsed with **0 parse errors** and **0 crashes** in **1.18 seconds** (~9.5 ms/model).
+- **Real Actionable FinOps Findings:** Uncovered real `BQ011` (repeated CTE scans), `BQ013` (`CAST(DATE_TRUNC(...))` JOIN keys), and `BQ005` (wasted CTE `ORDER BY`) inside official Fivetran dbt packages.
+- **Honest Edge Cases:** Exposed intentional `dbt_utils.date_spine` `CROSS JOIN`s (`BQ004`) and staging `SELECT *` (`BQ001`)—demonstrating why `bqguard`'s unknown-size downgrade and `-- bqguard: ignore=... -- reason: ...` audit comments are essential in real dbt repositories.
