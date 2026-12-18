@@ -115,5 +115,12 @@ def render_terminal(summary: AnalysisSummary, use_color: bool = True) -> str:
             f"Total Dry-Run Scan: {summary.total_gb_processed:,.2f} GB "
             f"(~${summary.total_estimated_cost_usd:,.4f}/run)"
         )
+    if summary.auto_detected_dbt_dir:
+        lines.append(f"{dim}Auto-detected compiled dbt project: {summary.auto_detected_dbt_dir}{reset}")
+    if summary.zero_config_mode:
+        lines.append(
+            f"{dim}Tip: Running in Zero-Config Mode (no metadata.yaml). "
+            f"Run `bqguard init` or `bqguard sync-sql` to unlock USD cost estimates & partition-size enforcement.{reset}"
+        )
 
     return "\n".join(lines)

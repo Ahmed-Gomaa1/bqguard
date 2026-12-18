@@ -72,6 +72,15 @@ def build_catalog(cfg: BQGuardConfig, metadata_path: str | None = None) -> Metad
     return catalog
 
 
+def _is_compiled_dbt_project(path: Path) -> bool:
+    """Return True if *path* is a compiled dbt project root with target/manifest.json."""
+    return (
+        path.is_dir()
+        and (path / "dbt_project.yml").is_file()
+        and (path / "target" / "manifest.json").is_file()
+    )
+
+
 def collect_targets(
     cfg: BQGuardConfig,
     req: CheckRequest,
@@ -91,18 +100,35 @@ def collect_targets(
             raise BQGuardError(f"--changed-only failed: {exc}") from exc
 
     targets: list[QueryTarget] = []
+    effective_dbt_dir = req.dbt_dir
+    auto_dbt_dirs: list[Path] = []
+    raw_sql_paths: list[str] = []
+
     if req.paths:
-        targets.extend(load_sql_targets(req.paths, ignore_paths=cfg.ignore_paths))
+        for raw_p in req.paths:
+            p = Path(raw_p)
+            if not req.dbt_dir and _is_compiled_dbt_project(p):
+                auto_dbt_dirs.append(p)
+            else:
+                raw_sql_paths.append(raw_p)
+        if raw_sql_paths:
+            targets.extend(load_sql_targets(raw_sql_paths, ignore_paths=cfg.ignore_paths))
     elif use_changed_only and not req.dbt_dir and changed_files:
         targets.extend(load_sql_targets(sorted(changed_files), ignore_paths=cfg.ignore_paths))
 
-    if req.dbt_dir:
-        dbt_targets, dbt_catalog = load_dbt_project(req.dbt_dir, models_filter=req.dbt_models)
+    if effective_dbt_dir:
+        dbt_targets, dbt_catalog = load_dbt_project(effective_dbt_dir, models_filter=req.dbt_models)
         targets.extend(dbt_targets)
         catalog.merge(dbt_catalog)
+    elif auto_dbt_dirs:
+        effective_dbt_dir = str(auto_dbt_dirs[0])
+        for dbt_dir in auto_dbt_dirs:
+            dbt_targets, dbt_catalog = load_dbt_project(dbt_dir, models_filter=req.dbt_models)
+            targets.extend(dbt_targets)
+            catalog.merge(dbt_catalog)
 
     if use_changed_only and changed_files is not None:
-        targets = filter_targets_by_changed_files(targets, changed_files, dbt_dir=req.dbt_dir)
+        targets = filter_targets_by_changed_files(targets, changed_files, dbt_dir=effective_dbt_dir)
 
     return targets
 
@@ -181,6 +207,12 @@ def run_check(cfg: BQGuardConfig, req: CheckRequest) -> CheckOutcome:
     summary.metadata_warning = metadata_warning
     summary.metadata_age_days = catalog.age_days()
     summary.metadata_generated_at = catalog.generated_at
+    summary.zero_config_mode = len(catalog) == 0
+    if not req.dbt_dir and req.paths:
+        for raw_p in req.paths:
+            if _is_compiled_dbt_project(Path(raw_p)):
+                summary.auto_detected_dbt_dir = str(Path(raw_p))
+                break
 
     # Compute main vs. PR Cost Diff when --base-ref is supplied and metadata is loaded
     if req.base_ref and len(catalog) > 0:

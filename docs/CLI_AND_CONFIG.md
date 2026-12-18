@@ -38,7 +38,7 @@ Complete reference for `bqguard` CLI commands, configuration files, offline meta
 | `--max-cost-usd <FLOAT>` | `5.0` | Override maximum allowed USD cost per query in `--dry-run` mode. |
 | `--max-gb <FLOAT>` | — | Override maximum allowed GB scanned per query in `--dry-run` mode. |
 | `--fail-on <LEVEL>` | `error` | Exit non-zero on `error` (default) or `warning`. |
-| `-f, --format <FMT>` | `terminal` | Output format: `terminal`, `markdown` (includes GitHub ` ```suggestion ` blocks & rule doc links), `json`, or `sarif`. |
+| `-f, --format <FMT>` | `terminal` | Output format: `terminal`, `markdown`, `json`, `sarif`, `gitlab` (GitLab Code Quality JSON), or `github-review` (GitHub PR Inline Reviews API JSON). |
 | `-o, --output <PATH>` | stdout | Write formatted report to a file (e.g., `bqguard.sarif` or `pr-comment.md`). |
 
 ---
@@ -163,12 +163,31 @@ SELECT event_id FROM table_b
     sarif_file: bqguard.sarif
 ```
 
+### GitLab CI (Merge Request Code Quality Widget)
+
+Drop [`examples/gitlab-ci.yml`](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/examples/gitlab-ci.yml) into `.gitlab-ci.yml` to display findings automatically inside the GitLab MR Code Quality widget and diff lines:
+
+```yaml
+bqguard:
+  stage: test
+  image: python:3.12-slim
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  script:
+    - pip install --no-cache-dir bqguard
+    - bqguard check --changed-only --base-ref "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --format gitlab --output gl-code-quality-report.json
+  artifacts:
+    when: always
+    reports:
+      codequality: gl-code-quality-report.json
+```
+
 ### `pre-commit` Hook
 
 ```yaml
 repos:
   - repo: https://github.com/Ahmed-Gomaa1/bqguard
-    rev: v0.8.2
+    rev: v0.9.0
     hooks:
       - id: bqguard
         args: ["--metadata", "metadata.yaml"]
