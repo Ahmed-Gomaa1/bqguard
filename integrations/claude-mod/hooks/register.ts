@@ -49,11 +49,16 @@ type MiddlewareFn = (
 type RegisterOn = (hook: string, handler: MiddlewareFn) => void;
 
 const WAREHOUSE_EXEC_RE = /\b(dbt\s+(run|build)|bq\s+query)\b/i;
+let warnedMissingCli = false;
 
-function runBqGuard(args: string[], cwd?: string): BqGuardReport | null {
+function runBqGuard(args: string[], $: ModEngine): BqGuardReport | null {
+  const bin = process.env.BQGUARD_BIN || "bqguard";
+  const prefix = process.env.BQGUARD_PREFIX_ARGS
+    ? process.env.BQGUARD_PREFIX_ARGS.split(" ").filter(Boolean)
+    : [];
   try {
-    const out = execFileSync("bqguard", ["check", ...args, "--format", "json"], {
-      cwd,
+    const out = execFileSync(bin, [...prefix, "check", ...args, "--format", "json"], {
+      cwd: $.cwd,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
       timeout: 15_000,
@@ -63,6 +68,10 @@ function runBqGuard(args: string[], cwd?: string): BqGuardReport | null {
     // bqguard exits with code 1 when error-level findings exist, still emitting valid JSON to stdout.
     const execErr = err as { stdout?: string; code?: string };
     if (execErr?.code === "ENOENT") {
+      if (!warnedMissingCli) {
+        warnedMissingCli = true;
+        $.ui?.toast?.("bqguard CLI not found on PATH — run `pip install bqguard`", "warn");
+      }
       return null;
     }
     if (execErr?.stdout) {
@@ -115,7 +124,7 @@ export function register(on: RegisterOn): void {
     if (toolName === "bash" || toolName === "shell") {
       const cmd = typeof event.args?.command === "string" ? event.args.command : "";
       if (WAREHOUSE_EXEC_RE.test(cmd)) {
-        const report = runBqGuard(["--changed-only"], $.cwd);
+        const report = runBqGuard(["--changed-only"], $);
         const errors = collectFindings(report).filter((f) => f.severity === "error");
         if (errors.length > 0) {
           const summary = formatSummary(errors);
@@ -137,7 +146,7 @@ export function register(on: RegisterOn): void {
     if (toolName === "edit" || toolName === "write" || toolName === "multiedit") {
       const sqlPath = extractSqlPath(event.args);
       if (sqlPath) {
-        const report = runBqGuard([sqlPath], $.cwd);
+        const report = runBqGuard([sqlPath], $);
         const findings = collectFindings(report);
         if (findings.length > 0) {
           const errors = findings.filter((f) => f.severity === "error").length;
