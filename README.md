@@ -90,7 +90,7 @@ Full examples & false-positive safeguards: **[Rules Reference](https://github.co
   with:
     fetch-depth: 0
 
-- uses: Ahmed-Gomaa1/bqguard@v0.8.1
+- uses: Ahmed-Gomaa1/bqguard@v0.8.2
   with:
     metadata: metadata.yaml
     changed-only: "true"
