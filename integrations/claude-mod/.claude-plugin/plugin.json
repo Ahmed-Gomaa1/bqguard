@@ -1,6 +1,6 @@
 {
   "name": "bqguard-sql-cost-guard",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "Offline SQL & dbt FinOps guardrail for BigQuery, Snowflake, and Databricks SQL — catches partition-pruning bugs and expensive anti-patterns in Claude Code with zero warehouse scan cost.",
   "author": {
     "name": "Ahmed Gomaa",

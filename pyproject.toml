@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bqguard"
-version = "0.8.1"
+version = "0.8.2"
 description = "BigQuery-first, metadata-aware SQL & dbt FinOps guardrail (with Snowflake and Databricks AST support)."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -35,9 +35,10 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/Ahmed-Gomaa1/bqguard"
+Playground = "https://bqguard.pages.dev"
 Repository = "https://github.com/Ahmed-Gomaa1/bqguard"
 Issues = "https://github.com/Ahmed-Gomaa1/bqguard/issues"
-Documentation = "https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/ARCHITECTURE.md"
+Documentation = "https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/CLI_AND_CONFIG.md"
 
 [project.optional-dependencies]
 bigquery = ["google-cloud-bigquery>=3.20.0"]

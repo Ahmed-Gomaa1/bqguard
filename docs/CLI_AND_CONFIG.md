@@ -168,7 +168,7 @@ SELECT event_id FROM table_b
 ```yaml
 repos:
   - repo: https://github.com/Ahmed-Gomaa1/bqguard
-    rev: v0.8.1
+    rev: v0.8.2
     hooks:
       - id: bqguard
         args: ["--metadata", "metadata.yaml"]
