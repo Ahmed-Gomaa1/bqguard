@@ -14,7 +14,14 @@ from bqguard import __version__
 from bqguard.baseline import save_baseline
 from bqguard.config import BQGuardConfig, apply_preset, load_config
 from bqguard.loaders.metadata_loader import generate_metadata_sync_sql
-from bqguard.reporters import render_json, render_markdown, render_sarif, render_terminal
+from bqguard.reporters import (
+    render_github_review,
+    render_gitlab,
+    render_json,
+    render_markdown,
+    render_sarif,
+    render_terminal,
+)
 from bqguard.rules.specs import RULE_SPECS
 from bqguard.service import BQGuardError, CheckRequest, run_check
 
@@ -178,7 +185,10 @@ def main() -> None:
     "-f",
     "--format",
     "output_format",
-    type=click.Choice(["terminal", "markdown", "json", "sarif"], case_sensitive=False),
+    type=click.Choice(
+        ["terminal", "markdown", "json", "sarif", "gitlab", "github-review"],
+        case_sensitive=False,
+    ),
     default="terminal",
     show_default=True,
     help="Report output format.",
@@ -292,6 +302,10 @@ def check(
         rendered = render_json(outcome.summary)
     elif fmt == "sarif":
         rendered = render_sarif(outcome.summary)
+    elif fmt == "gitlab":
+        rendered = render_gitlab(outcome.summary)
+    elif fmt == "github-review":
+        rendered = render_github_review(outcome.summary)
     else:
         rendered = render_terminal(outcome.summary, use_color=not no_color)
 

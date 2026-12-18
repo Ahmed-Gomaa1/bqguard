@@ -245,6 +245,8 @@ class AnalysisSummary(BaseModel):
     runs_per_month: int = 30
     pr_cost_diff: CostDiff | None = None
     pr_budget_exceeded_error: str | None = None
+    zero_config_mode: bool = False
+    auto_detected_dbt_dir: str | None = None
 
     @property
     def total_estimated_savings_per_run_usd(self) -> float:

@@ -36,15 +36,14 @@ One hourly query with `EXTRACT(YEAR FROM e.event_timestamp) = 2026` disables par
 ```bash
 pip install bqguard
 
-# 1. Scaffold starter config & metadata snapshot
-bqguard init
+# 1. Zero-Config check — works immediately on SQL files or compiled dbt projects (no YAML required)
+bqguard check .
 
-# 2. Check SQL files or a compiled dbt project
-bqguard check examples/sql --metadata examples/metadata.yaml
-bqguard check --dbt-dir path/to/dbt_project --format markdown
-
-# 3. Preview or apply surgical AST auto-fixes (BQ003, BQ005)
+# 2. Preview or apply surgical AST auto-fixes (BQ003, BQ005)
 bqguard check examples/sql/bad_hourly_checkouts.sql --metadata examples/metadata.yaml --fix-dry-run
+
+# 3. Optional: scaffold metadata.yaml to unlock USD cost estimates & partition-size enforcement
+bqguard init
 ```
 
 ---
@@ -90,15 +89,16 @@ Full examples & false-positive safeguards: **[Rules Reference](https://github.co
   with:
     fetch-depth: 0
 
-- uses: Ahmed-Gomaa1/bqguard@v0.8.2
+- uses: Ahmed-Gomaa1/bqguard@v0.9.0
   with:
     metadata: metadata.yaml
     changed-only: "true"
+    post-inline-review: "true"   # Posts 1-click ```suggestion comments directly on PR diff lines
     format: markdown
     output: bqguard-report.md
 ```
 
-Also ships with **SARIF 2.1.0** (GitHub Code Scanning), **`pre-commit`**, a **Claude Code Mod** ([`integrations/claude-mod`](https://github.com/Ahmed-Gomaa1/bqguard/tree/main/integrations/claude-mod)), and a local Web UI (`bqguard ui`).
+Also ships with **GitLab CI Code Quality** (`--format gitlab`, see [`examples/gitlab-ci.yml`](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/examples/gitlab-ci.yml)), **SARIF 2.1.0** (GitHub Code Scanning), **`pre-commit`**, a **Claude Code Mod** ([`integrations/claude-mod`](https://github.com/Ahmed-Gomaa1/bqguard/tree/main/integrations/claude-mod)), and a local Web UI (`bqguard ui`).
 
 ---
 
@@ -108,7 +108,7 @@ Also ships with **SARIF 2.1.0** (GitHub Code Scanning), **`pre-commit`**, a **Cl
 | :--- | :---: | :--- |
 | **Curated Golden Corpus (52 queries)** | **`100%` Precision / `100%` Recall** | `26` clean + `26` anti-pattern queries covering all 14 static rules |
 | **3 Public dbt Repos (`dbt compile`)** | **`125/125` parsed in `1.18s`** | Real `dbt compile` on `jaffle-shop`, `dbt_stripe`, `dbt_github` (`0` crashes, mocked table sizes — see [BENCHMARK.md](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/BENCHMARK.md)) |
-| **Automated Test Suite** | **`77` tests passing** | Verified on Python `3.10`–`3.13` on every PR |
+| **Automated Test Suite** | **`81` tests passing** | Verified on Python `3.10`–`3.13` on every PR |
 
 ---
 

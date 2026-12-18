@@ -1,0 +1,22 @@
+# Drop this job into your `.gitlab-ci.yml` to run bqguard on every Merge Request
+# and display inline SQL FinOps findings in the GitLab Code Quality MR widget.
+
+bqguard:
+  stage: test
+  image: python:3.12-slim
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  before_script:
+    - pip install --no-cache-dir bqguard
+  script:
+    - git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --depth=50 || true
+    - >
+      bqguard check
+      --changed-only
+      --base-ref "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+      --format gitlab
+      --output gl-code-quality-report.json
+  artifacts:
+    when: always
+    reports:
+      codequality: gl-code-quality-report.json

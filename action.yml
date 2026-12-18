@@ -39,13 +39,21 @@ inputs:
     required: false
     default: ""
   format:
-    description: "Output format: terminal, markdown, json, or sarif."
+    description: "Output format: terminal, markdown, json, sarif, gitlab, or github-review."
     required: false
     default: "markdown"
   output:
     description: "Optional file path to write the formatted report."
     required: false
     default: "bqguard-report.md"
+  post-inline-review:
+    description: "When true on a Pull Request, post inline diff comments with 1-click suggestions via GitHub Reviews API."
+    required: false
+    default: "false"
+  github-token:
+    description: "GitHub token used when post-inline-review is true (defaults to github.token)."
+    required: false
+    default: "${{ github.token }}"
   version:
     description: "bqguard version to install from PyPI (default: latest)."
     required: false
@@ -76,32 +84,50 @@ runs:
     - name: Run bqguard check
       shell: bash
       run: |
-        ARGS=(check --dialect "${{ inputs.dialect }}" --preset "${{ inputs.preset }}" --format "${{ inputs.format }}")
-        if [ -n "${{ inputs.output }}" ]; then
-          ARGS+=(--output "${{ inputs.output }}")
-        fi
+        BASE_ARGS=(check --dialect "${{ inputs.dialect }}" --preset "${{ inputs.preset }}")
         if [ -n "${{ inputs.metadata }}" ]; then
-          ARGS+=(--metadata "${{ inputs.metadata }}")
+          BASE_ARGS+=(--metadata "${{ inputs.metadata }}")
         fi
         if [ -n "${{ inputs.baseline }}" ]; then
-          ARGS+=(--baseline "${{ inputs.baseline }}")
+          BASE_ARGS+=(--baseline "${{ inputs.baseline }}")
         fi
         if [ -n "${{ inputs.dbt-dir }}" ]; then
-          ARGS+=(--dbt-dir "${{ inputs.dbt-dir }}")
+          BASE_ARGS+=(--dbt-dir "${{ inputs.dbt-dir }}")
         fi
         if [ "${{ inputs.changed-only }}" = "true" ]; then
-          ARGS+=(--changed-only)
+          BASE_ARGS+=(--changed-only)
           BASE="${{ inputs.base-ref }}"
           if [ -z "$BASE" ] && [ -n "${{ github.base_ref }}" ]; then
             BASE="origin/${{ github.base_ref }}"
           fi
           if [ -n "$BASE" ]; then
-            ARGS+=(--base-ref "$BASE")
+            BASE_ARGS+=(--base-ref "$BASE")
           fi
         fi
         if [ -n "${{ inputs.paths }}" ]; then
           # shellcheck disable=SC2206
           EXTRA_PATHS=(${{ inputs.paths }})
-          ARGS+=("${EXTRA_PATHS[@]}")
+          BASE_ARGS+=("${EXTRA_PATHS[@]}")
         fi
+
+        ARGS=("${BASE_ARGS[@]}" --format "${{ inputs.format }}")
+        if [ -n "${{ inputs.output }}" ]; then
+          ARGS+=(--output "${{ inputs.output }}")
+        fi
+
+        set +e
         bqguard "${ARGS[@]}"
+        CHECK_EXIT=$?
+        set -e
+
+        if [ "${{ inputs.post-inline-review }}" = "true" ] && [ -n "${{ github.event.pull_request.number }}" ]; then
+          bqguard "${BASE_ARGS[@]}" --format github-review --output /tmp/bqguard-review.json || true
+          if [ -f /tmp/bqguard-review.json ]; then
+            GH_TOKEN="${{ inputs.github-token }}" gh api \
+              --method POST \
+              "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/reviews" \
+              --input /tmp/bqguard-review.json || echo "::warning::Could not post inline PR review (ensure pull-requests: write permission)."
+          fi
+        fi
+
+        exit "$CHECK_EXIT"

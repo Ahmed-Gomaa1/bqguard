@@ -1,4 +1,4 @@
 """bqguard — SQL & dbt Cost and Performance Guardrail (BigQuery, Snowflake, Databricks)."""
 
-__version__ = "0.8.2"
+__version__ = "0.9.0"
 
