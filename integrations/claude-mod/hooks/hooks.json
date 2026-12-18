@@ -1,0 +1,9 @@
+{
+  "mods": [
+    {
+      "name": "bqguard-offline-cost-guard",
+      "entry": "./register.ts",
+      "description": "Checks edited SQL/dbt files and guards dbt/bq runs offline using bqguard (zero warehouse scan cost)."
+    }
+  ]
+}
