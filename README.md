@@ -127,3 +127,5 @@ Also ships with a built-in **MCP Server** (`bqguard mcp` for Claude Code, Cursor
 ## License
 
 MIT — see [LICENSE](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/LICENSE).
+
+<!-- mcp-name: io.github.Ahmed-Gomaa1/bqguard -->
