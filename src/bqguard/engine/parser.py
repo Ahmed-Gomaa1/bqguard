@@ -112,6 +112,7 @@ def extract_ignore_directives(sql: str) -> IgnoreDirectives:
 
 def parse_sql(sql: str, dialect: str = "bigquery") -> ParsedQuery:
     """Parse one or more SQL statements for the configured dialect using sqlglot."""
+    sql = sql.lstrip("\ufeff")
     lines = sql.splitlines()
     ignores = extract_ignore_directives(sql)
     try:
