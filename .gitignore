@@ -12,3 +12,6 @@ htmlcov/
 venv/
 bqguard-report.md
 .DS_Store
+node_modules/
+integrations/vscode-bqguard/out/
+*.vsix

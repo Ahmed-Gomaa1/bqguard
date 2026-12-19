@@ -26,15 +26,65 @@ const DOCS_BASE = "https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules"
 let diagnosticCollection: vscode.DiagnosticCollection;
 let statusBarItem: vscode.StatusBarItem;
 let warnedMissingCli = false;
+let resolvedCommand: { bin: string; prefix: string[] } | null = null;
 
 function getConfig() {
   const cfg = vscode.workspace.getConfiguration("bqguard");
   return {
-    executable: cfg.get<string>("executablePath", "bqguard"),
+    executable: cfg.get<string>("executablePath", "bqguard").trim() || "bqguard",
     dialect: cfg.get<string>("dialect", "bigquery"),
     metadataPath: cfg.get<string>("metadataPath", "").trim(),
     checkOnSave: cfg.get<boolean>("checkOnSave", true),
   };
+}
+
+function getCandidateCommands(executable: string): Array<{ bin: string; prefix: string[] }> {
+  if (executable !== "bqguard") {
+    return [{ bin: executable, prefix: [] }];
+  }
+  if (resolvedCommand) {
+    return [resolvedCommand];
+  }
+  return [
+    { bin: "bqguard", prefix: [] },
+    { bin: "python", prefix: ["-m", "bqguard"] },
+    { bin: "python3", prefix: ["-m", "bqguard"] },
+    { bin: "py", prefix: ["-m", "bqguard"] },
+  ];
+}
+
+function execBqGuard(
+  subArgs: string[],
+  cwd: string,
+  executable: string,
+  callback: (err: NodeJS.ErrnoException | null, stdout: string) => void
+): void {
+  const candidates = getCandidateCommands(executable);
+
+  const tryNext = (idx: number): void => {
+    const candidate = candidates[idx];
+    execFile(
+      candidate.bin,
+      [...candidate.prefix, ...subArgs],
+      { cwd, timeout: 15_000 },
+      (err, stdout, stderr) => {
+        const errCode = (err as NodeJS.ErrnoException | null)?.code;
+        const missingModule =
+          typeof stderr === "string" &&
+          (stderr.includes("No module named bqguard") || stderr.includes("was not found"));
+        if ((errCode === "ENOENT" || missingModule) && idx + 1 < candidates.length) {
+          tryNext(idx + 1);
+          return;
+        }
+        if (errCode !== "ENOENT" && !missingModule && executable === "bqguard") {
+          resolvedCommand = candidate;
+        }
+        callback(err as NodeJS.ErrnoException | null, stdout ?? "");
+      }
+    );
+  };
+
+  tryNext(0);
 }
 
 function isSqlDocument(doc: vscode.TextDocument): boolean {
@@ -65,8 +115,8 @@ function runCheckOnDocument(doc: vscode.TextDocument): void {
     args.push("--metadata", cfg.metadataPath);
   }
 
-  execFile(cfg.executable, args, { cwd, timeout: 15_000 }, (err, stdout) => {
-    const errCode = (err as NodeJS.ErrnoException | null)?.code;
+  execBqGuard(args, cwd, cfg.executable, (err, stdout) => {
+    const errCode = err?.code;
     if (errCode === "ENOENT") {
       if (!warnedMissingCli) {
         warnedMissingCli = true;
@@ -158,8 +208,8 @@ function runAutoFixOnActiveEditor(): void {
   }
 
   doc.save().then(() => {
-    execFile(cfg.executable, args, { cwd, timeout: 15_000 }, (err) => {
-      const errCode = (err as NodeJS.ErrnoException | null)?.code;
+    execBqGuard(args, cwd, cfg.executable, (err) => {
+      const errCode = err?.code;
       if (errCode === "ENOENT") {
         vscode.window.showErrorMessage("bqguard CLI not found. Run `pip install bqguard`.");
         return;
