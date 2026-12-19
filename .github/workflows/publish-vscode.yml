@@ -6,7 +6,7 @@ on:
     types: [published]
 
 jobs:
-  publish-vscode:
+  publish-vscode-marketplace:
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -32,3 +32,31 @@ jobs:
 
       - name: Publish to Visual Studio Marketplace (OIDC)
         run: npx --yes @vscode/vsce publish --oidc
+
+  publish-open-vsx:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    defaults:
+      run:
+        working-directory: integrations/vscode-bqguard
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies, compile, and package VSIX
+        run: |
+          npm install
+          npm run compile
+          npx --yes @vscode/vsce package -o bqguard-vscode.vsix
+
+      - name: Publish to Open VSX Registry (OIDC)
+        run: npx --yes ovsx publish bqguard-vscode.vsix
