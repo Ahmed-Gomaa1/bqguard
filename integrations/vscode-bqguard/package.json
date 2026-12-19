@@ -1,0 +1,88 @@
+{
+  "name": "bqguard-vscode",
+  "displayName": "bqguard — SQL & dbt FinOps Guardrail",
+  "description": "Catch expensive BigQuery, Snowflake, and Databricks SQL mistakes while you type — offline diagnostics, cost savings, and 1-click AST auto-fix.",
+  "version": "0.10.0",
+  "publisher": "ahmed-gomaa",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Ahmed-Gomaa1/bqguard"
+  },
+  "homepage": "https://bqguard.pages.dev",
+  "categories": [
+    "Linters",
+    "Data Science",
+    "Other"
+  ],
+  "keywords": [
+    "bigquery",
+    "snowflake",
+    "databricks",
+    "dbt",
+    "sql",
+    "finops",
+    "linter",
+    "cost"
+  ],
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "activationEvents": [
+    "onLanguage:sql",
+    "onLanguage:jinja-sql"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "bqguard.checkFile",
+        "title": "bqguard: Check Current SQL File"
+      },
+      {
+        "command": "bqguard.fixFile",
+        "title": "bqguard: Apply Safe Auto-Fix (BQ003/BQ005)"
+      },
+      {
+        "command": "bqguard.openPlayground",
+        "title": "bqguard: Open Online Playground"
+      }
+    ],
+    "configuration": {
+      "title": "bqguard",
+      "properties": {
+        "bqguard.executablePath": {
+          "type": "string",
+          "default": "bqguard",
+          "description": "Path to the bqguard CLI executable (install via `pip install bqguard`)."
+        },
+        "bqguard.dialect": {
+          "type": "string",
+          "enum": ["bigquery", "snowflake", "databricks"],
+          "default": "bigquery",
+          "description": "Target SQL warehouse dialect."
+        },
+        "bqguard.metadataPath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional path to offline metadata.yaml (auto-discovered from bqguard.yaml when empty)."
+        },
+        "bqguard.checkOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically run bqguard when saving SQL files."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "package": "npx @vscode/vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.4.0"
+  }
+}

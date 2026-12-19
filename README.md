@@ -89,7 +89,7 @@ Full examples & false-positive safeguards: **[Rules Reference](https://github.co
   with:
     fetch-depth: 0
 
-- uses: Ahmed-Gomaa1/bqguard@v0.9.0
+- uses: Ahmed-Gomaa1/bqguard@v0.10.0
   with:
     metadata: metadata.yaml
     changed-only: "true"
@@ -98,7 +98,7 @@ Full examples & false-positive safeguards: **[Rules Reference](https://github.co
     output: bqguard-report.md
 ```
 
-Also ships with **GitLab CI Code Quality** (`--format gitlab`, see [`examples/gitlab-ci.yml`](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/examples/gitlab-ci.yml)), **SARIF 2.1.0** (GitHub Code Scanning), **`pre-commit`**, a **Claude Code Mod** ([`integrations/claude-mod`](https://github.com/Ahmed-Gomaa1/bqguard/tree/main/integrations/claude-mod)), and a local Web UI (`bqguard ui`).
+Also ships with a built-in **MCP Server** (`bqguard mcp` for Claude Code, Cursor & Windsurf — see [docs/MCP.md](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/MCP.md)), a **VS Code / Cursor Extension** ([`integrations/vscode-bqguard`](https://github.com/Ahmed-Gomaa1/bqguard/tree/main/integrations/vscode-bqguard)), **GitLab CI** (`--format gitlab`), **Azure DevOps** & **Bitbucket** templates, **SARIF 2.1.0**, **`pre-commit`**, a **Claude Code Mod** ([`integrations/claude-mod`](https://github.com/Ahmed-Gomaa1/bqguard/tree/main/integrations/claude-mod)), and a local Web UI (`bqguard ui`).
 
 ---
 
@@ -108,7 +108,7 @@ Also ships with **GitLab CI Code Quality** (`--format gitlab`, see [`examples/gi
 | :--- | :---: | :--- |
 | **Curated Golden Corpus (52 queries)** | **`100%` Precision / `100%` Recall** | `26` clean + `26` anti-pattern queries covering all 14 static rules |
 | **3 Public dbt Repos (`dbt compile`)** | **`125/125` parsed in `1.18s`** | Real `dbt compile` on `jaffle-shop`, `dbt_stripe`, `dbt_github` (`0` crashes, mocked table sizes — see [BENCHMARK.md](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/BENCHMARK.md)) |
-| **Automated Test Suite** | **`81` tests passing** | Verified on Python `3.10`–`3.13` on every PR |
+| **Automated Test Suite** | **`85` tests passing** | Verified on Python `3.10`–`3.13` on every PR |
 
 ---
 
@@ -118,6 +118,8 @@ Also ships with **GitLab CI Code Quality** (`--format gitlab`, see [`examples/gi
 - **[Rules Reference (`BQ001`–`BQ015`)](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules/README.md)** — bad/good SQL examples and suppression syntax
 - **[Real-World dbt Benchmark](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/BENCHMARK.md)** — transparent methodology and per-finding review
 - **[Architecture](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/ARCHITECTURE.md)** — module design and surgical patching internals
+- **[MCP Server (`bqguard mcp`)](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/MCP.md)** — plug `bqguard` directly into Claude Code, Cursor, Windsurf, and Antigravity
+- **[VS Code / Cursor Extension](https://github.com/Ahmed-Gomaa1/bqguard/tree/main/integrations/vscode-bqguard)** — live diagnostics and 1-click Quick Fix while typing SQL
 - **[Claude Code Mod](https://github.com/Ahmed-Gomaa1/bqguard/tree/main/integrations/claude-mod)** — offline SQL cost guard inside Claude Code sessions
 
 ---

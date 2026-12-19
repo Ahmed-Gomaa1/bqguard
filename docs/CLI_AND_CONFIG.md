@@ -16,6 +16,7 @@ Complete reference for `bqguard` CLI commands, configuration files, offline meta
 | `bqguard init` | Create starter `bqguard.yaml` and `metadata.yaml` files. |
 | `bqguard rules` | List all built-in rules (`BQ001`–`BQ015`) and mark `[auto-fix]` capabilities. |
 | `bqguard ui` | Launch the local interactive SQL playground bound to `127.0.0.1`. |
+| `bqguard mcp` | Run the built-in Model Context Protocol (MCP) server over `stdio` for Claude Code, Cursor, and Windsurf. |
 
 ### Key `bqguard check` Options
 
@@ -187,7 +188,7 @@ bqguard:
 ```yaml
 repos:
   - repo: https://github.com/Ahmed-Gomaa1/bqguard
-    rev: v0.9.0
+    rev: v0.10.0
     hooks:
       - id: bqguard
         args: ["--metadata", "metadata.yaml"]

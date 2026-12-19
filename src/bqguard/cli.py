@@ -520,5 +520,13 @@ def web_ui(host: str, port: int, no_open: bool) -> None:
     run_web_ui(host=host, port=port, open_browser=not no_open)
 
 
+@main.command("mcp")
+def mcp_serve() -> None:
+    """Run the bqguard Model Context Protocol (MCP) server over stdio for AI coding agents."""
+    from bqguard.mcp_server import run_mcp_stdio
+
+    run_mcp_stdio()
+
+
 if __name__ == "__main__":
     main()
