@@ -139,3 +139,37 @@ def test_vscode_extension_and_enterprise_ci_manifests_valid() -> None:
     assert "bqguard check" in azure_ci
     bb_ci = (REPO_ROOT / "examples" / "bitbucket-pipelines.yml").read_text(encoding="utf-8")
     assert "bqguard check" in bb_ci
+
+
+def test_utf8_bom_and_fix_with_json_output_regression(tmp_path: Path) -> None:
+    """Ensure UTF-8 BOM SQL files parse cleanly and `--fix --format json` emits pure valid JSON on stdout."""
+    sql_file = tmp_path / "bom_arabic.sql"
+    sql_file.write_bytes(
+        "\ufeff-- تقرير المبيعات 🚀\n"
+        "SELECT event_id FROM `prod.analytics.user_events` "
+        "WHERE EXTRACT(YEAR FROM event_timestamp) = 2026;\n".encode("utf-8")
+    )
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(RUNNER),
+            "check",
+            str(sql_file),
+            "--metadata",
+            str(EXAMPLES_META),
+            "--fix",
+            "--format",
+            "json",
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        cwd=str(REPO_ROOT),
+    )
+    assert proc.returncode == 0, f"Unexpected rc={proc.returncode}, stderr={proc.stderr}"
+    parsed = json.loads(proc.stdout)
+    assert parsed["reports"][0]["parse_error"] is None
+    assert parsed["reports"][0]["findings"] == []
+    fixed_text = sql_file.read_text(encoding="utf-8")
+    assert "تقرير المبيعات 🚀" in fixed_text
+    assert "event_timestamp >=" in fixed_text

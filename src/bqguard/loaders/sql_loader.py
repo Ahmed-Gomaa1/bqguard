@@ -49,7 +49,7 @@ def load_sql_targets(
                 continue
             seen.add(resolved)
 
-            sql_text = file_path.read_text(encoding="utf-8").strip()
+            sql_text = file_path.read_text(encoding="utf-8-sig").strip()
             if not sql_text:
                 continue
 

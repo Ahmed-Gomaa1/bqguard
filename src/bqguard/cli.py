@@ -277,25 +277,27 @@ def check(
         click.echo("No matching SQL queries found to analyze.")
         sys.exit(0)
 
+    fmt = output_format.lower()
+    is_machine_fmt = fmt in ("json", "sarif", "gitlab", "github-review")
+
     if fix_mode != "off":
-        cyan = "" if no_color else Fore.CYAN
-        green = "" if no_color else Fore.GREEN
-        reset = "" if no_color else Style.RESET_ALL
+        cyan = "" if (no_color or is_machine_fmt) else Fore.CYAN
+        green = "" if (no_color or is_machine_fmt) else Fore.GREEN
+        reset = "" if (no_color or is_machine_fmt) else Style.RESET_ALL
         any_fix = False
         for res in outcome.fix_results:
             if not res.changed:
                 continue
             any_fix = True
             mode_label = "DRY-RUN FIX" if fix_mode == "dry-run" else "FIXED"
-            click.echo(f"{cyan}[{mode_label}]{reset} {res.source_path}")
+            click.echo(f"{cyan}[{mode_label}]{reset} {res.source_path}", err=is_machine_fmt)
             for change in res.changes:
-                click.echo(f"  {green}+{reset} {change}")
+                click.echo(f"  {green}+{reset} {change}", err=is_machine_fmt)
             if fix_mode == "dry-run":
-                click.echo(res.unified_diff())
+                click.echo(res.unified_diff(), err=is_machine_fmt)
         if not any_fix:
-            click.echo("No auto-fixable issues (BQ003/BQ005) found.")
+            click.echo("No auto-fixable issues (BQ003/BQ005) found.", err=is_machine_fmt)
 
-    fmt = output_format.lower()
     if fmt == "markdown":
         rendered = render_markdown(outcome.summary)
     elif fmt == "json":
