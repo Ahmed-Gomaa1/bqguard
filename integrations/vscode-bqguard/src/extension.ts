@@ -1,4 +1,6 @@
 import { execFile } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
 
@@ -25,6 +27,7 @@ const DOCS_BASE = "https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules"
 
 let diagnosticCollection: vscode.DiagnosticCollection;
 let statusBarItem: vscode.StatusBarItem;
+let outputChannel: vscode.OutputChannel;
 let warnedMissingCli = false;
 let resolvedCommand: { bin: string; prefix: string[] } | null = null;
 
@@ -38,28 +41,79 @@ function getConfig() {
   };
 }
 
-function getCandidateCommands(executable: string): Array<{ bin: string; prefix: string[] }> {
+function discoverInstalledBqGuardPaths(cwd: string): string[] {
+  const found: string[] = [];
+  const addIfExists = (p: string): void => {
+    try {
+      if (fs.existsSync(p) && !found.includes(p)) found.push(p);
+    } catch {
+      // ignore permission errors on system folders
+    }
+  };
+
+  if (process.platform === "win32") {
+    addIfExists(path.join(cwd, ".venv", "Scripts", "bqguard.exe"));
+    addIfExists(path.join(cwd, "venv", "Scripts", "bqguard.exe"));
+
+    const roots = [
+      process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "Python") : "",
+      process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "Programs", "Python") : "",
+      process.env.APPDATA ? path.join(process.env.APPDATA, "Python") : "",
+    ].filter(Boolean);
+
+    for (const root of roots) {
+      try {
+        if (!fs.existsSync(root)) continue;
+        for (const entry of fs.readdirSync(root)) {
+          addIfExists(path.join(root, entry, "Scripts", "bqguard.exe"));
+        }
+      } catch {
+        // ignore unreadable folders
+      }
+    }
+  } else {
+    addIfExists(path.join(cwd, ".venv", "bin", "bqguard"));
+    addIfExists(path.join(cwd, "venv", "bin", "bqguard"));
+    addIfExists(path.join(os.homedir(), ".local", "bin", "bqguard"));
+    addIfExists("/opt/homebrew/bin/bqguard");
+    addIfExists("/usr/local/bin/bqguard");
+  }
+
+  return found;
+}
+
+function getCandidateCommands(
+  executable: string,
+  cwd: string
+): Array<{ bin: string; prefix: string[] }> {
   if (executable !== "bqguard") {
     return [{ bin: executable, prefix: [] }];
   }
   if (resolvedCommand) {
     return [resolvedCommand];
   }
-  return [
+  const candidates: Array<{ bin: string; prefix: string[] }> = [
     { bin: "bqguard", prefix: [] },
+  ];
+  for (const binPath of discoverInstalledBqGuardPaths(cwd)) {
+    candidates.push({ bin: binPath, prefix: [] });
+  }
+  candidates.push(
     { bin: "python", prefix: ["-m", "bqguard"] },
     { bin: "python3", prefix: ["-m", "bqguard"] },
-    { bin: "py", prefix: ["-m", "bqguard"] },
-  ];
+    { bin: "py", prefix: ["-m", "bqguard"] }
+  );
+  return candidates;
 }
 
 function execBqGuard(
   subArgs: string[],
   cwd: string,
   executable: string,
-  callback: (err: NodeJS.ErrnoException | null, stdout: string) => void
+  expectJson: boolean,
+  callback: (ok: boolean, stdout: string) => void
 ): void {
-  const candidates = getCandidateCommands(executable);
+  const candidates = getCandidateCommands(executable, cwd);
 
   const tryNext = (idx: number): void => {
     const candidate = candidates[idx];
@@ -68,18 +122,26 @@ function execBqGuard(
       [...candidate.prefix, ...subArgs],
       { cwd, timeout: 15_000 },
       (err, stdout, stderr) => {
-        const errCode = (err as NodeJS.ErrnoException | null)?.code;
-        const missingModule =
-          typeof stderr === "string" &&
-          (stderr.includes("No module named bqguard") || stderr.includes("was not found"));
-        if ((errCode === "ENOENT" || missingModule) && idx + 1 < candidates.length) {
-          tryNext(idx + 1);
+        const outStr = (stdout ?? "").trim();
+        const looksValid = expectJson ? outStr.startsWith("{") : err === null || outStr.length > 0;
+
+        if (!looksValid) {
+          outputChannel?.appendLine(
+            `[skip] ${candidate.bin} ${candidate.prefix.join(" ")} failed: ${err?.message || stderr || "no output"}`
+          );
+          if (idx + 1 < candidates.length) {
+            tryNext(idx + 1);
+            return;
+          }
+          callback(false, outStr);
           return;
         }
-        if (errCode !== "ENOENT" && !missingModule && executable === "bqguard") {
+
+        if (executable === "bqguard") {
           resolvedCommand = candidate;
+          outputChannel?.appendLine(`[ok] using ${candidate.bin} ${candidate.prefix.join(" ")}`);
         }
-        callback(err as NodeJS.ErrnoException | null, stdout ?? "");
+        callback(true, outStr);
       }
     );
   };
@@ -115,13 +177,12 @@ function runCheckOnDocument(doc: vscode.TextDocument): void {
     args.push("--metadata", cfg.metadataPath);
   }
 
-  execBqGuard(args, cwd, cfg.executable, (err, stdout) => {
-    const errCode = err?.code;
-    if (errCode === "ENOENT") {
+  execBqGuard(args, cwd, cfg.executable, true, (ok, stdout) => {
+    if (!ok) {
       if (!warnedMissingCli) {
         warnedMissingCli = true;
         vscode.window.showWarningMessage(
-          "bqguard CLI not found on PATH. Install it with `pip install bqguard` or set `bqguard.executablePath`."
+          "bqguard CLI not found. Install with `pip install bqguard` or set `bqguard.executablePath`."
         );
       }
       return;
@@ -208,9 +269,8 @@ function runAutoFixOnActiveEditor(): void {
   }
 
   doc.save().then(() => {
-    execBqGuard(args, cwd, cfg.executable, (err) => {
-      const errCode = err?.code;
-      if (errCode === "ENOENT") {
+    execBqGuard(args, cwd, cfg.executable, false, (ok) => {
+      if (!ok) {
         vscode.window.showErrorMessage("bqguard CLI not found. Run `pip install bqguard`.");
         return;
       }
@@ -251,12 +311,14 @@ class BqGuardQuickFixProvider implements vscode.CodeActionProvider {
 }
 
 export function activate(context: vscode.ExtensionContext): void {
+  outputChannel = vscode.window.createOutputChannel("bqguard");
   diagnosticCollection = vscode.languages.createDiagnosticCollection("bqguard");
   statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
   statusBarItem.command = "bqguard.checkFile";
   statusBarItem.tooltip = "Click to run bqguard FinOps check on current SQL file";
 
   context.subscriptions.push(
+    outputChannel,
     diagnosticCollection,
     statusBarItem,
     vscode.commands.registerCommand("bqguard.checkFile", () => {
