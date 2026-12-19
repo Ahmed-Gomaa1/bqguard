@@ -284,7 +284,7 @@ class BqGuardQuickFixProvider implements vscode.CodeActionProvider {
   public static readonly providedCodeActionKinds = [vscode.CodeActionKind.QuickFix];
 
   provideCodeActions(
-    _document: vscode.TextDocument,
+    document: vscode.TextDocument,
     _range: vscode.Range,
     context: vscode.CodeActionContext
   ): vscode.CodeAction[] {
@@ -292,19 +292,40 @@ class BqGuardQuickFixProvider implements vscode.CodeActionProvider {
     for (const diag of context.diagnostics) {
       if (diag.source !== "bqguard") continue;
       const ruleId = typeof diag.code === "object" ? String(diag.code.value) : String(diag.code ?? "");
+      if (!ruleId.startsWith("BQ")) continue;
+
       if (AUTO_FIXABLE_RULES.has(ruleId)) {
-        const action = new vscode.CodeAction(
+        const fixAction = new vscode.CodeAction(
           `bqguard: Apply surgical auto-fix (${ruleId})`,
           vscode.CodeActionKind.QuickFix
         );
-        action.command = {
+        fixAction.command = {
           command: "bqguard.fixFile",
           title: "bqguard: Apply Safe Auto-Fix",
         };
-        action.diagnostics = [diag];
-        action.isPreferred = true;
-        actions.push(action);
+        fixAction.diagnostics = [diag];
+        fixAction.isPreferred = true;
+        actions.push(fixAction);
       }
+
+      // Offer 1-click inline suppression for any rule when intentional
+      const lineIdx = diag.range.start.line;
+      const lineText = document.lineAt(lineIdx).text;
+      const indentMatch = lineText.match(/^(\s*)/);
+      const indent = indentMatch ? indentMatch[1] : "";
+      const ignoreAction = new vscode.CodeAction(
+        `bqguard: Ignore ${ruleId} on this line (-- bqguard: ignore=${ruleId})`,
+        vscode.CodeActionKind.QuickFix
+      );
+      const edit = new vscode.WorkspaceEdit();
+      edit.insert(
+        document.uri,
+        new vscode.Position(lineIdx, 0),
+        `${indent}-- bqguard: ignore=${ruleId}\n`
+      );
+      ignoreAction.edit = edit;
+      ignoreAction.diagnostics = [diag];
+      actions.push(ignoreAction);
     }
     return actions;
   }
@@ -330,7 +351,7 @@ export function activate(context: vscode.ExtensionContext): void {
       vscode.env.openExternal(vscode.Uri.parse("https://bqguard.pages.dev"));
     }),
     vscode.languages.registerCodeActionsProvider(
-      [{ language: "sql" }, { language: "jinja-sql" }],
+      [{ language: "sql" }, { language: "jinja-sql" }, { pattern: "**/*.sql" }],
       new BqGuardQuickFixProvider(),
       { providedCodeActionKinds: BqGuardQuickFixProvider.providedCodeActionKinds }
     ),
