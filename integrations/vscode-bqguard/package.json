@@ -3,7 +3,7 @@
   "displayName": "bqguard — SQL & dbt FinOps Guardrail",
   "description": "Catch expensive BigQuery, Snowflake, and Databricks SQL mistakes while you type — offline diagnostics, cost savings, and 1-click AST auto-fix.",
   "version": "0.10.4",
-  "publisher": "ahmed-gomaa",
+  "publisher": "bqguard",
   "icon": "icon.png",
   "license": "MIT",
   "repository": {
