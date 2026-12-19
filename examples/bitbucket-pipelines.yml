@@ -1,0 +1,23 @@
+# Bitbucket Pipelines configuration for bqguard SQL & dbt FinOps Guardrail
+# Runs automatically on Pull Requests with zero warehouse credentials.
+
+image: python:3.12-slim
+
+clone:
+  depth: full
+
+pipelines:
+  pull-requests:
+    "**":
+      - step:
+          name: "bqguard SQL FinOps Check"
+          script:
+            - pip install --no-cache-dir bqguard
+            - >
+              bqguard check
+              --changed-only
+              --base-ref "origin/${BITBUCKET_PR_DESTINATION_BRANCH:-main}"
+              --format markdown
+              --output bqguard-report.md
+          artifacts:
+            - bqguard-report.md

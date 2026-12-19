@@ -1,0 +1,34 @@
+# Azure DevOps Pipeline for bqguard SQL & dbt FinOps Guardrail
+# Checks Pull Requests offline with zero warehouse credentials.
+
+trigger: none
+
+pr:
+  branches:
+    include:
+      - main
+
+pool:
+  vmImage: "ubuntu-latest"
+
+steps:
+  - checkout: self
+    fetchDepth: 0
+
+  - task: UsePythonVersion@0
+    inputs:
+      versionSpec: "3.12"
+
+  - script: |
+      pip install --no-cache-dir bqguard
+      TARGET_BRANCH="${SYSTEM_PULLREQUEST_TARGETBRANCH#refs/heads/}"
+      bqguard check \
+        --changed-only \
+        --base-ref "origin/${TARGET_BRANCH:-main}" \
+        --format markdown \
+        --output bqguard-report.md
+    displayName: "Run bqguard SQL FinOps Guardrail"
+
+  - publish: bqguard-report.md
+    artifact: bqguard-report
+    condition: always()
