@@ -23,6 +23,20 @@ jobs:
           tar -xzf mcp-publisher.tar.gz mcp-publisher
           chmod +x ./mcp-publisher
 
+      - name: Wait for PyPI package version to be available
+        run: |
+          set -euo pipefail
+          VER=$(python3 -c "import json; print(json.load(open('server.json'))['version'])")
+          echo "Waiting for bqguard==${VER} on PyPI..."
+          for i in $(seq 1 24); do
+            if curl -fsS "https://pypi.org/pypi/bqguard/${VER}/json" > /dev/null 2>&1; then
+              echo "bqguard==${VER} is live on PyPI!"
+              break
+            fi
+            echo "Attempt ${i}/24: not live yet, sleeping 5s..."
+            sleep 5
+          done
+
       - name: Validate server.json
         run: ./mcp-publisher validate server.json
 

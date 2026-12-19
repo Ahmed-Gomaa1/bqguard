@@ -3,7 +3,7 @@
   "name": "io.github.Ahmed-Gomaa1/bqguard",
   "title": "bqguard — SQL & dbt FinOps Guardrail",
   "description": "Offline SQL & dbt FinOps guardrail for BigQuery, Snowflake, and Databricks (15 AST rules).",
-  "version": "0.10.1",
+  "version": "0.10.2",
   "websiteUrl": "https://bqguard.pages.dev",
   "repository": {
     "url": "https://github.com/Ahmed-Gomaa1/bqguard",
@@ -14,7 +14,7 @@
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "bqguard",
-      "version": "0.10.1",
+      "version": "0.10.2",
       "runtimeHint": "uvx",
       "packageArguments": [
         {
