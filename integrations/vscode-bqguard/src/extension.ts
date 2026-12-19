@@ -164,6 +164,41 @@ function toSeverity(sev: string): vscode.DiagnosticSeverity {
   return vscode.DiagnosticSeverity.Information;
 }
 
+function updateStatusBarForDocument(doc: vscode.TextDocument | undefined): void {
+  if (!doc || !isSqlDocument(doc)) {
+    statusBarItem.hide();
+    return;
+  }
+  const diagnostics = diagnosticCollection.get(doc.uri) ?? [];
+  const errors = diagnostics.filter((d) => d.severity === vscode.DiagnosticSeverity.Error).length;
+  const warnings = diagnostics.filter((d) => d.severity === vscode.DiagnosticSeverity.Warning).length;
+  if (errors === 0 && warnings === 0) {
+    statusBarItem.text = "$(shield) bqguard: OK";
+  } else {
+    statusBarItem.text = `$(shield) bqguard: ${errors}E / ${warnings}W`;
+  }
+  statusBarItem.show();
+}
+
+function showMissingCliPrompt(): void {
+  if (warnedMissingCli) return;
+  warnedMissingCli = true;
+  vscode.window
+    .showWarningMessage(
+      "bqguard CLI not found. Install it with `pip install bqguard` or set `bqguard.executablePath`.",
+      "Copy pip install",
+      "Open Settings"
+    )
+    .then((choice) => {
+      if (choice === "Copy pip install") {
+        vscode.env.clipboard.writeText("pip install bqguard");
+        vscode.window.showInformationMessage("Copied `pip install bqguard` to clipboard.");
+      } else if (choice === "Open Settings") {
+        vscode.commands.executeCommand("workbench.action.openSettings", "bqguard");
+      }
+    });
+}
+
 function runCheckOnDocument(doc: vscode.TextDocument): void {
   if (!isSqlDocument(doc)) return;
 
@@ -179,12 +214,7 @@ function runCheckOnDocument(doc: vscode.TextDocument): void {
 
   execBqGuard(args, cwd, cfg.executable, true, (ok, stdout) => {
     if (!ok) {
-      if (!warnedMissingCli) {
-        warnedMissingCli = true;
-        vscode.window.showWarningMessage(
-          "bqguard CLI not found. Install with `pip install bqguard` or set `bqguard.executablePath`."
-        );
-      }
+      showMissingCliPrompt();
       return;
     }
 
@@ -238,15 +268,9 @@ function runCheckOnDocument(doc: vscode.TextDocument): void {
     }
 
     diagnosticCollection.set(doc.uri, diagnostics);
-
-    const errors = diagnostics.filter((d) => d.severity === vscode.DiagnosticSeverity.Error).length;
-    const warnings = diagnostics.filter((d) => d.severity === vscode.DiagnosticSeverity.Warning).length;
-    if (errors === 0 && warnings === 0) {
-      statusBarItem.text = "$(shield) bqguard: OK";
-    } else {
-      statusBarItem.text = `$(shield) bqguard: ${errors}E / ${warnings}W`;
+    if (vscode.window.activeTextEditor?.document.uri.toString() === doc.uri.toString()) {
+      updateStatusBarForDocument(doc);
     }
-    statusBarItem.show();
   });
 }
 
@@ -271,10 +295,14 @@ function runAutoFixOnActiveEditor(): void {
   doc.save().then(() => {
     execBqGuard(args, cwd, cfg.executable, false, (ok) => {
       if (!ok) {
-        vscode.window.showErrorMessage("bqguard CLI not found. Run `pip install bqguard`.");
+        showMissingCliPrompt();
         return;
       }
-      runCheckOnDocument(doc);
+      setTimeout(() => {
+        vscode.workspace.openTextDocument(doc.uri).then((freshDoc) => {
+          runCheckOnDocument(freshDoc);
+        });
+      }, 150);
       vscode.window.showInformationMessage("bqguard surgical auto-fix applied (BQ003/BQ005).");
     });
   });
@@ -361,6 +389,21 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.workspace.onDidCloseTextDocument((doc) => {
       diagnosticCollection.delete(doc.uri);
+    }),
+    vscode.window.onDidChangeActiveTextEditor((editor) => {
+      updateStatusBarForDocument(editor?.document);
+      if (editor?.document && isSqlDocument(editor.document) && !diagnosticCollection.has(editor.document.uri)) {
+        runCheckOnDocument(editor.document);
+      }
+    }),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("bqguard")) {
+        resolvedCommand = null;
+        warnedMissingCli = false;
+        for (const doc of vscode.workspace.textDocuments) {
+          if (isSqlDocument(doc)) runCheckOnDocument(doc);
+        }
+      }
     })
   );
 
