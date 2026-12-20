@@ -4,8 +4,11 @@
 </p>
 
 [![PyPI version](https://img.shields.io/pypi/v/bqguard.svg)](https://pypi.org/project/bqguard/)
+[![VS Code Marketplace](https://img.shields.io/visual-studio-marketplace/v/bqguard.bqguard-vscode?label=VS%20Code)](https://marketplace.visualstudio.com/items?itemName=bqguard.bqguard-vscode)
+[![Open VSX](https://img.shields.io/open-vsx/v/bqguard/bqguard-vscode?label=Open%20VSX)](https://open-vsx.org/extension/bqguard/bqguard-vscode)
+[![Official MCP Registry](https://img.shields.io/badge/MCP-Official%20Registry-7c3aed.svg)](https://registry.modelcontextprotocol.io/v0/servers?search=bqguard)
+[![Glama MCP](https://img.shields.io/badge/Glama-MCP%20Server-10b981.svg)](https://glama.ai/mcp/servers/Ahmed-Gomaa1/bqguard)
 [![CI Tests](https://github.com/Ahmed-Gomaa1/bqguard/actions/workflows/ci.yml/badge.svg)](https://github.com/Ahmed-Gomaa1/bqguard/actions/workflows/ci.yml)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/LICENSE)
 
 **Catch expensive BigQuery, Snowflake, and Databricks SQL mistakes in CI before they merge — offline, with zero warehouse credentials.**
@@ -98,7 +101,7 @@ Full examples & false-positive safeguards: **[Rules Reference](https://github.co
     output: bqguard-report.md
 ```
 
-Also ships with a built-in **MCP Server** (`bqguard mcp` for Claude Code, Cursor & Windsurf — see [docs/MCP.md](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/MCP.md)), a **VS Code / Cursor Extension** ([`integrations/vscode-bqguard`](https://github.com/Ahmed-Gomaa1/bqguard/tree/main/integrations/vscode-bqguard)), **GitLab CI** (`--format gitlab`), **Azure DevOps** & **Bitbucket** templates, **SARIF 2.1.0**, **`pre-commit`**, a **Claude Code Mod** ([`integrations/claude-mod`](https://github.com/Ahmed-Gomaa1/bqguard/tree/main/integrations/claude-mod)), and a local Web UI (`bqguard ui`).
+Also ships with a built-in **MCP Server** (`bqguard mcp` — [Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=bqguard) · [Glama.ai](https://glama.ai/mcp/servers/Ahmed-Gomaa1/bqguard) · [docs/MCP.md](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/MCP.md)), an editor extension on [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=bqguard.bqguard-vscode) & [Open VSX](https://open-vsx.org/extension/bqguard/bqguard-vscode) (Cursor, Windsurf, Antigravity), **GitLab CI** (`--format gitlab`), **Azure DevOps** & **Bitbucket** templates, **SARIF 2.1.0**, **`pre-commit`**, a **Claude Code Mod** ([`integrations/claude-mod`](https://github.com/Ahmed-Gomaa1/bqguard/tree/main/integrations/claude-mod)), and a local Web UI (`bqguard ui`).
 
 ---
 
@@ -118,8 +121,8 @@ Also ships with a built-in **MCP Server** (`bqguard mcp` for Claude Code, Cursor
 - **[Rules Reference (`BQ001`–`BQ015`)](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/rules/README.md)** — bad/good SQL examples and suppression syntax
 - **[Real-World dbt Benchmark](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/BENCHMARK.md)** — transparent methodology and per-finding review
 - **[Architecture](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/ARCHITECTURE.md)** — module design and surgical patching internals
-- **[MCP Server (`bqguard mcp`)](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/MCP.md)** — plug `bqguard` directly into Claude Code, Cursor, Windsurf, and Antigravity
-- **[VS Code / Cursor Extension](https://marketplace.visualstudio.com/items?itemName=bqguard.bqguard-vscode)** — live diagnostics and 1-click Quick Fix while typing SQL ([source](https://github.com/Ahmed-Gomaa1/bqguard/tree/main/integrations/vscode-bqguard))
+- **[MCP Server (`bqguard mcp`)](https://github.com/Ahmed-Gomaa1/bqguard/blob/main/docs/MCP.md)** — [Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=bqguard) · [Glama.ai](https://glama.ai/mcp/servers/Ahmed-Gomaa1/bqguard) (Claude Code, Cursor, Windsurf, Antigravity)
+- **[VS Code / Cursor Extension](https://marketplace.visualstudio.com/items?itemName=bqguard.bqguard-vscode)** — [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=bqguard.bqguard-vscode) · [Open VSX](https://open-vsx.org/extension/bqguard/bqguard-vscode) · [source](https://github.com/Ahmed-Gomaa1/bqguard/tree/main/integrations/vscode-bqguard)
 - **[Claude Code Mod](https://github.com/Ahmed-Gomaa1/bqguard/tree/main/integrations/claude-mod)** — offline SQL cost guard inside Claude Code sessions
 
 ---
