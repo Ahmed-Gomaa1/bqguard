@@ -2,15 +2,23 @@
   "name": "bqguard-vscode",
   "displayName": "bqguard — SQL & dbt FinOps Guardrail",
   "description": "Catch expensive BigQuery, Snowflake, and Databricks SQL mistakes while you type — offline diagnostics, cost savings, and 1-click AST auto-fix.",
-  "version": "0.10.5",
+  "version": "0.10.6",
   "publisher": "bqguard",
   "icon": "icon.png",
+  "galleryBanner": {
+    "color": "#070d1a",
+    "theme": "dark"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/Ahmed-Gomaa1/bqguard"
   },
+  "bugs": {
+    "url": "https://github.com/Ahmed-Gomaa1/bqguard/issues"
+  },
   "homepage": "https://bqguard.pages.dev",
+  "qna": "marketplace",
   "categories": [
     "Linters",
     "Data Science",
@@ -24,7 +32,9 @@
     "sql",
     "finops",
     "linter",
-    "cost"
+    "cost",
+    "sqlglot",
+    "partition-pruning"
   ],
   "engines": {
     "vscode": "^1.85.0"
