@@ -9,8 +9,6 @@
 
 **[Try Live in Browser → bqguard.pages.dev](https://bqguard.pages.dev)** *(zero install, nothing leaves your machine)*
 
-![bqguard VS Code & Cursor Extension Preview](https://raw.githubusercontent.com/Ahmed-Gomaa1/bqguard/main/docs/assets/vscode-hero.jpg)
-
 ---
 
 ## See It Working Inside VS Code
