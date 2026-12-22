@@ -2,7 +2,7 @@
   "name": "bqguard-vscode",
   "displayName": "bqguard — SQL & dbt FinOps Guardrail",
   "description": "Catch expensive BigQuery, Snowflake, and Databricks SQL mistakes while you type — offline diagnostics, cost savings, and 1-click AST auto-fix.",
-  "version": "0.10.7",
+  "version": "0.11.0",
   "publisher": "bqguard",
   "icon": "icon.png",
   "galleryBanner": {
@@ -53,6 +53,10 @@
       {
         "command": "bqguard.fixFile",
         "title": "bqguard: Apply Safe Auto-Fix (BQ003/BQ005)"
+      },
+      {
+        "command": "bqguard.installEngine",
+        "title": "bqguard: Install Full Python Engine (Auto)"
       },
       {
         "command": "bqguard.openPlayground",
