@@ -19,6 +19,7 @@ One innocent SQL filter can disable partition pruning and scan terabytes on ever
 +   AND e.event_timestamp < '2027-01-01'
 ```
 
+- **Works Instantly (Zero Setup):** Ships with a built-in Zero-Python engine that highlights bugs & applies Quick Fixes immediately on install — plus a **1-click automatic installer** for the full `sqlglot` Python AST engine.
 - **15 FinOps rules (`BQ001`–`BQ015`):** `SELECT *`, missing partition filters, non-SARGable predicates, risky `CROSS JOIN`, wasted CTE `ORDER BY`, `UNION DISTINCT`, dbt `full_refresh=true`, and more.
 - **1-Click Quick Fix (`Ctrl+.` / `Cmd+.`):** Surgical auto-fix that keeps comments & formatting intact, plus 1-click `-- bqguard: ignore=BQxxx`.
 - **Zero-Config & Metadata-Aware:** Works immediately on any `.sql` file. Add `metadata.yaml` (or dbt `catalog.json`) to ignore small tables and estimate USD savings.
@@ -26,13 +27,9 @@ One innocent SQL filter can disable partition pruning and scan terabytes on ever
 
 ## Quick Start
 
-1. Install the CLI (Python 3.10+):
-   ```bash
-   pip install bqguard
-   ```
-2. Open any `.sql` file — warnings and Quick Fixes appear automatically on open and save.
-
-*(Optional)* Run `bqguard init` in your repo to add table sizes & partition keys (`metadata.yaml`).
+1. Install this extension and open any `.sql` file — **warnings and 1-click Quick Fixes work immediately with zero `pip install` required!**
+2. *(Optional)* Click **Install Full Engine (1-Click)** when prompted (or run `pip install bqguard`) to unlock the full Python `sqlglot` AST engine and compiled dbt manifest checks.
+3. *(Optional)* Run `bqguard init` in your repo to add table sizes & partition keys (`metadata.yaml`).
 
 ## Settings
 
