@@ -267,6 +267,9 @@ function execBqGuard(
         const looksValid = expectJson ? outStr.startsWith("{") : err === null || outStr.length > 0;
 
         if (!looksValid) {
+          if (executable === "bqguard" && resolvedCommand === candidate) {
+            resolvedCommand = null;
+          }
           outputChannel?.appendLine(
             `[skip] ${candidate.bin} ${candidate.prefix.join(" ")} failed: ${err?.message || stderr || "no output"}`
           );
@@ -292,7 +295,7 @@ function execBqGuard(
 
 function isSqlDocument(doc: vscode.TextDocument): boolean {
   return (
-    doc.uri.scheme === "file" &&
+    (doc.uri.scheme === "file" || doc.uri.scheme === "untitled") &&
     (doc.languageId === "sql" ||
       doc.languageId === "jinja-sql" ||
       doc.fileName.toLowerCase().endsWith(".sql"))
@@ -306,11 +309,29 @@ function toSeverity(sev: string): vscode.DiagnosticSeverity {
 }
 
 function readWorkspaceMetadataYaml(cwd: string, configuredMetaPath: string): string {
-  const candidates = [
-    configuredMetaPath ? path.resolve(cwd, configuredMetaPath) : "",
+  const candidates: string[] = [];
+  if (configuredMetaPath) {
+    candidates.push(path.resolve(cwd, configuredMetaPath));
+  }
+  // Respect metadata_path declared in bqguard.yaml / .bqguard.yaml
+  for (const cfgFile of ["bqguard.yaml", ".bqguard.yaml"]) {
+    const cfgPath = path.join(cwd, cfgFile);
+    try {
+      if (fs.existsSync(cfgPath) && fs.statSync(cfgPath).isFile()) {
+        const cfgText = fs.readFileSync(cfgPath, "utf8");
+        const m = cfgText.match(/^\s*metadata_path\s*:\s*["']?([^"'\r\n#]+)["']?/m);
+        if (m && m[1].trim()) {
+          candidates.push(path.resolve(cwd, m[1].trim()));
+        }
+      }
+    } catch {
+      // ignore unreadable config
+    }
+  }
+  candidates.push(
     path.join(cwd, "metadata.yaml"),
-    path.join(cwd, "examples", "metadata.yaml"),
-  ].filter(Boolean);
+    path.join(cwd, "examples", "metadata.yaml")
+  );
 
   for (const p of candidates) {
     try {
@@ -424,7 +445,15 @@ function runCheckOnDocument(doc: vscode.TextDocument): void {
   const cfg = getConfig();
   const cwd =
     vscode.workspace.getWorkspaceFolder(doc.uri)?.uri.fsPath ??
-    path.dirname(doc.fileName);
+    (doc.uri.scheme === "file"
+      ? path.dirname(doc.fileName)
+      : vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.cwd());
+
+  // Unsaved untitled buffers cannot be read from disk by CLI — analyze instantly in-memory
+  if (doc.uri.scheme === "untitled") {
+    runFallbackCheckOnDocument(doc, cwd, cfg.metadataPath);
+    return;
+  }
 
   const args = ["check", doc.fileName, "--dialect", cfg.dialect, "--format", "json"];
   if (cfg.metadataPath) {
@@ -480,6 +509,11 @@ function runAutoFixOnActiveEditor(): void {
     const edit = new vscode.WorkspaceEdit();
     edit.replace(doc.uri, fullRange, res.fixedSql);
     vscode.workspace.applyEdit(edit).then(() => {
+      if (doc.uri.scheme === "untitled") {
+        runFallbackCheckOnDocument(doc, cwd, cfg.metadataPath);
+        vscode.window.showInformationMessage("bqguard surgical auto-fix applied (BQ003/BQ005).");
+        return;
+      }
       doc.save().then(() => {
         runFallbackCheckOnDocument(doc, cwd, cfg.metadataPath);
         vscode.window.showInformationMessage("bqguard surgical auto-fix applied (BQ003/BQ005).");
@@ -487,7 +521,7 @@ function runAutoFixOnActiveEditor(): void {
     });
   };
 
-  if (usingFallbackEngine) {
+  if (usingFallbackEngine || doc.uri.scheme === "untitled") {
     applyFallbackFix();
     return;
   }

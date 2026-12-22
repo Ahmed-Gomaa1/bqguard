@@ -224,3 +224,17 @@ SELECT user_id FROM sample
 """
     result = _analyze(sql)
     assert any(f.rule_id == "BQ009" for f in result.findings)
+
+
+def test_ignore_file_rule_specificity() -> None:
+    sql = """-- bqguard: ignore-file=BQ006
+SELECT * FROM analytics.user_events
+WHERE event_timestamp >= TIMESTAMP('2026-12-01')
+UNION DISTINCT
+SELECT * FROM analytics.user_events
+WHERE event_timestamp >= TIMESTAMP('2026-11-01')
+"""
+    result = _analyze(sql)
+    rule_ids = {f.rule_id for f in result.findings}
+    assert "BQ006" not in rule_ids
+    assert "BQ001" in rule_ids

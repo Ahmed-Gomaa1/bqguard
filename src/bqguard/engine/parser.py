@@ -17,7 +17,7 @@ from bqguard.models import normalize_table_name
 #   -- bqguard: ignore
 #   /* bqguard: ignore=BQ002 */
 _IGNORE_RE = re.compile(
-    r"(?:--|/\*)\s*bqguard\s*:\s*ignore(?:=([A-Za-z0-9_]+(?:\s*,\s*[A-Za-z0-9_]+)*))?",
+    r"(?:--|/\*)\s*bqguard\s*:\s*ignore(?:-file)?(?:=([A-Za-z0-9_]+(?:\s*,\s*[A-Za-z0-9_]+)*))?",
     re.IGNORECASE,
 )
 

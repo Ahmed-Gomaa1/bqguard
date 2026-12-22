@@ -3,5 +3,5 @@ src/**
 node_modules/**
 tsconfig.json
 *.vsix
-*.map
+**/*.map
 .gitignore
